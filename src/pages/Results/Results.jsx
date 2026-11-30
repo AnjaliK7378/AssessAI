@@ -1,6 +1,10 @@
 
 import { useState, useEffect, useMemo } from "react";
-import { getTeacherResults } from "../../api";
+import {
+  getTeacherResults,
+  getTeacherSubmissionDetail,
+  reviewSubmissionScores,
+} from "../../api";
 import "./Results.css";
 
 function Results() {
@@ -11,7 +15,55 @@ function Results() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [submissionDetail, setSubmissionDetail] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [overrideScore, setOverrideScore] = useState("");
+  const [teacherRemarks, setTeacherRemarks] = useState("");
+  const [savingReview, setSavingReview] = useState(false);
 
+  const handleSelectResult = async (result) => {
+    setSelectedResult(result);
+    setSubmissionDetail(null);
+    setOverrideScore(result.score ?? "");
+    setTeacherRemarks(result.teacher_remarks || "");
+
+    if (!result.submission_id) return;
+    try {
+      setDetailLoading(true);
+      const detail = await getTeacherSubmissionDetail(result.submission_id);
+      setSubmissionDetail(detail);
+      if (detail?.score !== undefined && detail?.score !== null) {
+        setOverrideScore(detail.score);
+      }
+      if (detail?.teacher_remarks) {
+        setTeacherRemarks(detail.teacher_remarks);
+      }
+    } catch (err) {
+      console.error("Failed to fetch submission detail:", err);
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const handleSaveReview = async (e) => {
+    e.preventDefault();
+    if (!selectedResult?.submission_id || savingReview) return;
+
+    try {
+      setSavingReview(true);
+      await reviewSubmissionScores(selectedResult.submission_id, {
+        score: overrideScore === "" ? null : Number(overrideScore),
+        teacher_remarks: teacherRemarks,
+        status: "finalized",
+      });
+      await fetchResults();
+      setSelectedResult(null);
+    } catch (err) {
+      alert(err.message || "Failed to save score override.");
+    } finally {
+      setSavingReview(false);
+    }
+  };
   const fetchResults = async () => {
     try {
       setLoading(true);
@@ -38,12 +90,13 @@ function Results() {
   const formatModality = (modality) => {
     const map = {
       mcq: "MCQ",
-      omr: "OMR / Image",
-      speech: "Speech / Audio",
-      audio: "Speech / Audio",
-      verbal: "Speech / Audio",
+      omr: "OMR Sheet",
+      verbal: "Verbal / Speech",
+      sign: "Sign Language",
+      speech: "Verbal / Speech",
+      audio: "Verbal / Speech",
       sign_language: "Sign Language",
-      video: "Video",
+      video: "Sign Language",
     };
 
     return map[modality?.toLowerCase()] || modality || "Other";
@@ -54,8 +107,8 @@ function Results() {
 
     if (value === "mcq") return "mcq";
     if (value === "omr") return "omr";
-    if (["speech", "audio", "verbal"].includes(value)) return "speech";
-    if (["sign_language", "video"].includes(value)) return "sign";
+    if (["verbal", "speech", "audio"].includes(value)) return "speech";
+    if (["sign", "sign_language", "video"].includes(value)) return "sign";
 
     return "other";
   };
@@ -63,6 +116,7 @@ function Results() {
   const getStatusLabel = (status) => {
     const map = {
       evaluated: "Evaluated",
+      finalized: "Finalized",
       submitted: "Submitted",
       pending: "Pending",
       processing: "Processing",
@@ -78,7 +132,7 @@ function Results() {
   const getStatusClass = (status) => {
     const value = status?.toLowerCase();
 
-    if (value === "evaluated") return "evaluated";
+    if (["evaluated", "finalized"].includes(value)) return "evaluated";
     if (["pending", "submitted", "processing"].includes(value))
       return "pending";
     if (["under_review", "teacher_review"].includes(value))
@@ -322,11 +376,9 @@ function Results() {
           >
             <option value="all">All Modalities</option>
             <option value="mcq">MCQ</option>
-            <option value="omr">OMR / Image</option>
-            <option value="speech">Speech / Audio</option>
-            <option value="audio">Audio</option>
-            <option value="sign_language">Sign Language</option>
-            <option value="video">Video</option>
+            <option value="omr">OMR Sheet</option>
+            <option value="verbal">Verbal / Speech</option>
+            <option value="sign">Sign Language</option>
           </select>
 
           <select
@@ -572,6 +624,45 @@ function Results() {
               <strong>{formatDate(selectedResult.submitted_at)}</strong>
             </div>
           </div>
+          
+          {detailLoading && <p style={{ marginTop: "12px" }}>Loading response breakdown...</p>}
+
+          {submissionDetail?.items?.length > 0 && (
+            <div style={{ marginTop: "16px" }}>
+              <h4>Per-Question / Evidence Breakdown</h4>
+              <ul>
+                {submissionDetail.items.map((item, idx) => (
+                  <li key={item.id || idx}>
+                    <strong>Q{idx + 1}:</strong> {item.response_summary || item.answer || "Submitted"} —{" "}
+                    <span>Score: {item.score ?? "—"}</span>
+                    {item.confidence != null && ` (Conf: ${Math.round(item.confidence * 100)}%)`}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <form onSubmit={handleSaveReview} style={{ marginTop: "18px", display: "grid", gap: "10px" }}>
+            <h4>Teacher Score Override & Finalization</h4>
+            <input
+              type="number"
+              step="0.5"
+              min="0"
+              max={selectedResult.total_marks || 100}
+              placeholder="Override Score"
+              value={overrideScore}
+              onChange={(e) => setOverrideScore(e.target.value)}
+            />
+            <textarea
+              rows="2"
+              placeholder="Teacher remarks / feedback..."
+              value={teacherRemarks}
+              onChange={(e) => setTeacherRemarks(e.target.value)}
+            />
+            <button type="submit" className="results-refresh-btn" disabled={savingReview}>
+              {savingReview ? "Saving..." : "Save & Finalize Result"}
+            </button>
+          </form>
 
           <div className="results-details-footer">
             <span>AssessAI</span>

@@ -73,7 +73,10 @@ function App() {
             path="/teacher/reports"
             element={<Reports />}
           />
-          <Route path="settings" element={<Settings />} />
+          <Route
+            path="/teacher/settings"
+            element={<Settings />}
+          />
 
         </Route>
 
@@ -98,7 +101,6 @@ function App() {
           path="/student/result/:assessmentId"
           element={<StudentResult />}
         />
-
       </Routes>
 
     </BrowserRouter>

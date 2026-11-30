@@ -1,6 +1,8 @@
-
+import os
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -17,7 +19,10 @@ app = FastAPI(
     version="1.0.0",
 )
 
-
+uploads_dir = os.path.join(os.path.dirname(__file__), "uploads")
+os.makedirs(os.path.join(uploads_dir, "templates"), exist_ok=True)
+os.makedirs(os.path.join(uploads_dir, "submissions"), exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=uploads_dir), name="uploads")
 # CORS configuration for React frontend
 app.add_middleware(
     CORSMiddleware,

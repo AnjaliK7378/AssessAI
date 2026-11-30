@@ -1,11 +1,206 @@
-
+import { useEffect, useState, useCallback } from "react";
+import {
+  getTeacherDashboard,
+  getTeacherResults,
+  getTeacherStudents,
+} from "../../api";
 import "./Reports.css";
 
+const MODALITY_CONFIG = [
+  {
+    key: "mcq",
+    aliases: ["mcq", "multiple choice", "objective", "quiz"],
+    modality: "MCQ",
+    icon: "☑️",
+    color: "green",
+    description: "Objective multiple-choice evaluation",
+  },
+  {
+    key: "omr",
+    aliases: ["omr", "image", "omr / image"],
+    modality: "OMR / Image",
+    icon: "📷",
+    color: "blue",
+    description: "Image-based answer evaluation",
+  },
+  {
+    key: "verbal",
+    aliases: ["verbal", "speech", "voice", "audio"],
+    modality: "Speech",
+    icon: "🎤",
+    color: "purple",
+    description: "Voice response evaluation",
+  },
+  {
+    key: "sign",
+    aliases: ["sign", "sign language", "gesture"],
+    modality: "Sign Language",
+    icon: "🤟",
+    color: "orange",
+    description: "Visual gesture recognition",
+  },
+];
+
+function normalizeModality(rawModality) {
+  return String(rawModality || "").trim().toLowerCase();
+}
+
 function Reports() {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [statsData, setStatsData] = useState({
+    totalStudents: 0,
+    averageScore: 0,
+    aiEvaluations: 0,
+    pendingReviews: 0,
+  });
+  const [modalityReports, setModalityReports] = useState(
+    MODALITY_CONFIG.map((m) => ({
+      ...m,
+      evaluations: 0,
+      accuracy: 0,
+    }))
+  );
+
+  const loadReportsData = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError("");
+
+      const [dashboardRes, studentsRes, resultsRes] = await Promise.all([
+        getTeacherDashboard().catch(() => null),
+        getTeacherStudents().catch(() => null),
+        getTeacherResults().catch(() => null),
+      ]);
+
+      const studentsList = Array.isArray(studentsRes)
+        ? studentsRes
+        : studentsRes?.students || [];
+
+      const resultsList = Array.isArray(resultsRes)
+        ? resultsRes
+        : resultsRes?.results || resultsRes?.submissions || [];
+
+      const totalStudents =
+        dashboardRes?.total_students ??
+        dashboardRes?.students_count ??
+        studentsList.length ??
+        0;
+
+      const scoredItems = resultsList.filter(
+        (item) =>
+          item.score !== null &&
+          item.score !== undefined &&
+          Number(item.total_marks) > 0
+      );
+
+      const computedAvgScore =
+        scoredItems.length > 0
+          ? Math.round(
+              scoredItems.reduce(
+                (acc, item) =>
+                  acc + (Number(item.score) / Number(item.total_marks)) * 100,
+                0
+              ) / scoredItems.length
+            )
+          : 0;
+
+      const averageScore =
+        dashboardRes?.average_score !== undefined &&
+        dashboardRes?.average_score !== null
+          ? Math.round(Number(dashboardRes.average_score))
+          : computedAvgScore;
+
+      const evaluatedItems = resultsList.filter((item) => {
+        const st = String(item.status || "").toLowerCase();
+        return (
+          st === "evaluated" ||
+          st === "reviewed" ||
+          st === "finalized" ||
+          (item.score !== null && item.score !== undefined)
+        );
+      });
+
+      const aiEvaluations =
+        dashboardRes?.ai_evaluations ??
+        dashboardRes?.evaluated_count ??
+        evaluatedItems.length ??
+        0;
+
+      const pendingItems = resultsList.filter((item) => {
+        const st = String(item.status || "").toLowerCase();
+        return (
+          st === "pending_review" ||
+          st === "submitted" ||
+          st === "ai_evaluated"
+        );
+      });
+
+      const pendingReviews =
+        dashboardRes?.pending_reviews ??
+        dashboardRes?.teacher_reviews ??
+        pendingItems.length ??
+        0;
+
+      setStatsData({
+        totalStudents,
+        averageScore,
+        aiEvaluations,
+        pendingReviews,
+      });
+
+      const builtModalities = MODALITY_CONFIG.map((cfg) => {
+        const matching = resultsList.filter((item) => {
+          const mod = normalizeModality(
+            item.modality || item.assessment_modality || item.type
+          );
+          return cfg.aliases.some((alias) => mod.includes(alias));
+        });
+
+        const evaluations = matching.length;
+
+        const validScores = matching.filter(
+          (item) =>
+            item.score !== null &&
+            item.score !== undefined &&
+            Number(item.total_marks) > 0
+        );
+
+        const accuracy =
+          validScores.length > 0
+            ? Math.round(
+                validScores.reduce(
+                  (sum, item) =>
+                    sum +
+                    (Number(item.score) / Number(item.total_marks)) * 100,
+                  0
+                ) / validScores.length
+              )
+            : 0;
+
+        return {
+          ...cfg,
+          evaluations,
+          accuracy,
+        };
+      });
+
+      setModalityReports(builtModalities);
+    } catch (err) {
+      setError(err.message || "Unable to load live report analytics.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadReportsData();
+  }, [loadReportsData]);
+
   const reportStats = [
     {
       title: "Total Students",
-      value: "120",
+      value: String(statsData.totalStudents),
       description: "Registered learners",
       icon: "👥",
       color: "blue",
@@ -13,7 +208,7 @@ function Reports() {
     },
     {
       title: "Average Score",
-      value: "84%",
+      value: `${statsData.averageScore}%`,
       description: "Across all assessments",
       icon: "🎯",
       color: "green",
@@ -21,7 +216,7 @@ function Reports() {
     },
     {
       title: "AI Evaluations",
-      value: "342",
+      value: String(statsData.aiEvaluations),
       description: "Responses evaluated",
       icon: "🤖",
       color: "purple",
@@ -29,38 +224,11 @@ function Reports() {
     },
     {
       title: "Teacher Reviews",
-      value: "18",
+      value: String(statsData.pendingReviews),
       description: "Pending verification",
       icon: "📝",
       color: "orange",
       trend: "Manual review queue",
-    },
-  ];
-
-  const modalityReports = [
-    {
-      modality: "OMR / Image",
-      evaluations: 150,
-      accuracy: 92,
-      icon: "📷",
-      color: "blue",
-      description: "Image-based answer evaluation",
-    },
-    {
-      modality: "Speech",
-      evaluations: 102,
-      accuracy: 84,
-      icon: "🎤",
-      color: "purple",
-      description: "Voice response evaluation",
-    },
-    {
-      modality: "Sign Language",
-      evaluations: 90,
-      accuracy: 78,
-      icon: "🤟",
-      color: "orange",
-      description: "Visual gesture recognition",
     },
   ];
 
@@ -69,10 +237,22 @@ function Reports() {
     0
   );
 
-  const averageAccuracy = Math.round(
-    modalityReports.reduce((sum, item) => sum + item.accuracy, 0) /
-      modalityReports.length
+  const activeModalities = modalityReports.filter(
+    (item) => item.evaluations > 0
   );
+
+  const averageAccuracy =
+    activeModalities.length > 0
+      ? Math.round(
+          activeModalities.reduce((sum, item) => sum + item.accuracy, 0) /
+            activeModalities.length
+        )
+      : 0;
+
+  const highestModality =
+    activeModalities.length > 0
+      ? [...activeModalities].sort((a, b) => b.accuracy - a.accuracy)[0]
+      : null;
 
   const handleDownloadReport = () => {
     let csvContent = "AssessAI - Assessment Report\n\n";
@@ -124,10 +304,17 @@ function Reports() {
           </p>
         </div>
 
-        <button className="reports-download-btn" onClick={handleDownloadReport}>
+        <button
+          type="button"
+          className="reports-download-btn"
+          onClick={handleDownloadReport}
+        >
           <span>↓</span> Download Report
         </button>
       </div>
+
+      {loading && <p>Loading live analytics...</p>}
+      {error && !loading && <p style={{ color: "#dc2626" }}>{error}</p>}
 
       {/* Statistics */}
       <section className="reports-stat-grid">
@@ -177,7 +364,9 @@ function Reports() {
               <div className="reports-chart-track">
                 <div
                   className={`reports-chart-bar ${report.color}`}
-                  style={{ width: `${report.accuracy}%` }}
+                  style={{
+                    width: `${Math.min(100, Math.max(0, report.accuracy))}%`,
+                  }}
                 >
                   <span>{report.accuracy}%</span>
                 </div>
@@ -199,7 +388,11 @@ function Reports() {
 
           <div>
             <span>Highest Accuracy</span>
-            <strong>OMR / Image · 92%</strong>
+            <strong>
+              {highestModality
+                ? `${highestModality.modality} · ${highestModality.accuracy}%`
+                : "N/A"}
+            </strong>
           </div>
         </div>
       </section>
@@ -247,7 +440,9 @@ function Reports() {
               <div className="reports-mini-track">
                 <div
                   className="reports-mini-fill"
-                  style={{ width: `${report.accuracy}%` }}
+                  style={{
+                    width: `${Math.min(100, Math.max(0, report.accuracy))}%`,
+                  }}
                 ></div>
               </div>
 
@@ -273,6 +468,7 @@ function Reports() {
         </div>
 
         <button
+          type="button"
           className="reports-export-secondary"
           onClick={handleDownloadReport}
         >

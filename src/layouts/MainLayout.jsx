@@ -1,13 +1,23 @@
 import { useState } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useNavigate } from "react-router-dom";
 
 import "../App.css";
 
 function MainLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const navigate = useNavigate();
 
   const closeSidebar = () => {
     setSidebarOpen(false);
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem("access_token");
+    localStorage.removeItem("user");
+    localStorage.removeItem("role");
+    sessionStorage.clear();
+    setSidebarOpen(false);
+    navigate("/login", { replace: true });
   };
 
   return (
@@ -119,8 +129,32 @@ function MainLayout() {
         </nav>
 
         <div className="sidebar-bottom">
-          <button className="nav-item">
-            Settings
+          <NavLink
+            to="/teacher/settings"
+            className={({ isActive }) =>
+              `nav-item ${isActive ? "active" : ""}`
+            }
+            onClick={closeSidebar}
+          >
+            ⚙️ Settings
+          </NavLink>
+
+          <button
+            type="button"
+            className="nav-item"
+            onClick={handleLogout}
+            style={{
+              width: "100%",
+              textAlign: "left",
+              background: "transparent",
+              border: "none",
+              cursor: "pointer",
+              color: "#dc2626",
+              fontWeight: 600,
+              marginTop: "6px",
+            }}
+          >
+            🚪 Logout
           </button>
         </div>
 

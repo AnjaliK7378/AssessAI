@@ -47,15 +47,17 @@ function Dashboard() {
   }, [fetchDashboard]);
 
   const formatModality = (modality) => {
-    const map = {
-      mcq: "MCQ",
-      omr: "OMR / Image",
-      speech: "Speech / Audio",
-      sign_language: "Sign Language",
-    };
-
-    return map[modality?.toLowerCase()] || modality || "Other";
+  const map = {
+    mcq: "MCQ",
+    omr: "OMR Sheet",
+    verbal: "Verbal / Speech",
+    sign: "Sign Language",
+    speech: "Verbal / Speech",
+    sign_language: "Sign Language",
   };
+
+  return map[modality?.toLowerCase()] || modality || "Other";
+};
 
   const getStatusLabel = (status) => {
     const map = {
@@ -66,6 +68,7 @@ function Dashboard() {
       submitted: "Submitted",
       pending: "Pending",
       in_progress: "In Progress",
+      finalized: "Finalized"
     };
 
     return map[status?.toLowerCase()] || status || "Unknown";
@@ -76,16 +79,11 @@ function Dashboard() {
 
   // Calculate actual response modality distribution
   const modalityConfig = [
-    { key: "mcq", label: "MCQ", icon: "📝", color: "#6366f1" },
-    { key: "omr", label: "OMR / Image", icon: "🖼️", color: "#14b8a6" },
-    { key: "speech", label: "Speech / Audio", icon: "🎤", color: "#f59e0b" },
-    {
-      key: "sign_language",
-      label: "Sign Language",
-      icon: "🤟",
-      color: "#8b5cf6",
-    },
-  ];
+  { key: "mcq", label: "MCQ", icon: "📝", color: "#6366f1" },
+  { key: "omr", label: "OMR Sheet", icon: "🖼️", color: "#14b8a6" },
+  { key: "verbal", label: "Verbal / Speech", icon: "🎤", color: "#f59e0b" },
+  { key: "sign", label: "Sign Language", icon: "🤟", color: "#8b5cf6" },
+];
 
   const modalityData = modalityConfig.map((item) => {
     const count = results.filter(
@@ -187,7 +185,7 @@ function Dashboard() {
 
           <button
             className="primary-btn"
-            onClick={() => navigate("/assessments")}
+            onClick={() => navigate("/teacher/assessments")}
           >
             + Create Assessment
           </button>
@@ -259,7 +257,7 @@ function Dashboard() {
 
             <button
               className="text-btn"
-              onClick={() => navigate("/assessments")}
+              onClick={() => navigate("/teacher/assessments")}
             >
               View All →
             </button>
@@ -453,7 +451,7 @@ function Dashboard() {
 
           <button
             className="secondary-btn"
-            onClick={() => navigate("/evaluation")}
+            onClick={() => navigate("/teacher/evaluation")}
           >
             Open Evaluation Queue →
           </button>
@@ -470,7 +468,7 @@ function Dashboard() {
 
           <button
             className="text-btn"
-            onClick={() => navigate("/results")}
+            onClick={() => navigate("/teacher/results")}
           >
             View Results →
           </button>

@@ -1,6 +1,9 @@
-
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { getTeacherStudents } from "../../api";
+import {
+  getTeacherStudents,
+  registerStudent,
+  deleteStudent,
+} from "../../api";
 import "./Students.css";
 
 function Students() {
@@ -8,6 +11,21 @@ function Students() {
   const [searchTerm, setSearchTerm] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [feedback, setFeedback] = useState("");
+
+  // Add Student Modal state
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [deletingId, setDeletingId] = useState(null);
+
+  const [formData, setFormData] = useState({
+    full_name: "",
+    email: "",
+    password: "",
+    class_name: "",
+    roll_number: "",
+  });
 
   const fetchStudents = useCallback(async () => {
     try {
@@ -15,7 +33,6 @@ function Students() {
       setError("");
 
       const data = await getTeacherStudents();
-
       setStudents(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error("Students loading error:", err);
@@ -63,6 +80,68 @@ function Students() {
       .join("");
   };
 
+  const handleFormChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const handleAddStudent = async (e) => {
+    e.preventDefault();
+    setFormError("");
+    setFeedback("");
+
+    if (!formData.full_name.trim() || !formData.email.trim() || !formData.password) {
+      setFormError("Full name, email, and password are required.");
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      await registerStudent({
+        full_name: formData.full_name.trim(),
+        email: formData.email.trim(),
+        password: formData.password,
+        class_name: formData.class_name.trim() || null,
+        roll_number: formData.roll_number.trim() || null,
+      });
+
+      setFormData({
+        full_name: "",
+        email: "",
+        password: "",
+        class_name: "",
+        roll_number: "",
+      });
+      setShowAddModal(false);
+      setFeedback("Student added successfully.");
+      await fetchStudents();
+    } catch (err) {
+      setFormError(err.message || "Failed to add student.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRemoveStudent = async (student) => {
+    const confirmed = window.confirm(
+      `Remove ${student.full_name} (${student.email}) from the database?`
+    );
+    if (!confirmed) return;
+
+    try {
+      setDeletingId(student.id);
+      setError("");
+      setFeedback("");
+      await deleteStudent(student.id);
+      setFeedback(`${student.full_name} removed successfully.`);
+      await fetchStudents();
+    } catch (err) {
+      setError(err.message || "Failed to remove student.");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   if (loading) {
     return (
       <div className="students-page">
@@ -92,16 +171,51 @@ function Students() {
           </p>
         </div>
 
-        <button className="students-refresh-btn" onClick={fetchStudents}>
-          ↻ Refresh
-        </button>
+        <div style={{ display: "flex", gap: "10px" }}>
+          <button
+            type="button"
+            className="students-refresh-btn"
+            onClick={() => {
+              setFormError("");
+              setShowAddModal(true);
+            }}
+          >
+            + Add Student
+          </button>
+
+          <button
+            type="button"
+            className="students-refresh-btn"
+            onClick={fetchStudents}
+          >
+            ↻ Refresh
+          </button>
+        </div>
       </header>
+
+      {/* Feedback */}
+      {feedback && (
+        <div
+          style={{
+            padding: "12px 16px",
+            borderRadius: "10px",
+            backgroundColor: "#ecfdf5",
+            color: "#065f46",
+            border: "1px solid #a7f3d0",
+            marginBottom: "16px",
+          }}
+        >
+          ✓ {feedback}
+        </div>
+      )}
 
       {/* Error */}
       {error && (
         <div className="students-error">
           <span>⚠️ {error}</span>
-          <button onClick={fetchStudents}>Retry</button>
+          <button type="button" onClick={fetchStudents}>
+            Retry
+          </button>
         </div>
       )}
 
@@ -153,7 +267,11 @@ function Students() {
             />
 
             {searchTerm && (
-              <button onClick={() => setSearchTerm("")} title="Clear search">
+              <button
+                type="button"
+                onClick={() => setSearchTerm("")}
+                title="Clear search"
+              >
                 ✕
               </button>
             )}
@@ -170,6 +288,7 @@ function Students() {
                 <th>Roll Number</th>
                 <th>Assessments</th>
                 <th>Registration</th>
+                <th>Action</th>
               </tr>
             </thead>
 
@@ -216,11 +335,30 @@ function Students() {
                         Registered
                       </span>
                     </td>
+
+                    <td>
+                      <button
+                        type="button"
+                        disabled={deletingId === student.id}
+                        onClick={() => handleRemoveStudent(student)}
+                        style={{
+                          padding: "6px 12px",
+                          borderRadius: "6px",
+                          border: "1px solid #fecaca",
+                          backgroundColor: "#fef2f2",
+                          color: "#dc2626",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {deletingId === student.id ? "Removing..." : "Remove"}
+                      </button>
+                    </td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan="6">
+                  <td colSpan="7">
                     <div className="students-empty">
                       <div className="students-empty-icon">🔍</div>
 
@@ -237,7 +375,10 @@ function Students() {
                       </p>
 
                       {searchTerm && (
-                        <button onClick={() => setSearchTerm("")}>
+                        <button
+                          type="button"
+                          onClick={() => setSearchTerm("")}
+                        >
                           Clear Search
                         </button>
                       )}
@@ -261,6 +402,132 @@ function Students() {
           </span>
         </div>
       </section>
+
+      {/* Add Student Modal */}
+      {showAddModal && (
+        <div
+          onClick={() => !submitting && setShowAddModal(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(15, 23, 42, 0.5)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1000,
+            padding: "16px",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              backgroundColor: "#fff",
+              borderRadius: "12px",
+              padding: "24px",
+              width: "100%",
+              maxWidth: "440px",
+            }}
+          >
+            <h2 style={{ marginTop: 0 }}>Add Student</h2>
+
+            <form
+              onSubmit={handleAddStudent}
+              style={{ display: "flex", flexDirection: "column", gap: "12px" }}
+            >
+              <div>
+                <label>Full Name *</label>
+                <input
+                  type="text"
+                  name="full_name"
+                  value={formData.full_name}
+                  onChange={handleFormChange}
+                  required
+                  style={{ width: "100%", padding: "8px 10px", marginTop: "4px" }}
+                />
+              </div>
+
+              <div>
+                <label>Email *</label>
+                <input
+                  type="email"
+                  name="email"
+                  value={formData.email}
+                  onChange={handleFormChange}
+                  required
+                  style={{ width: "100%", padding: "8px 10px", marginTop: "4px" }}
+                />
+              </div>
+
+              <div>
+                <label>Password *</label>
+                <input
+                  type="password"
+                  name="password"
+                  value={formData.password}
+                  onChange={handleFormChange}
+                  required
+                  style={{ width: "100%", padding: "8px 10px", marginTop: "4px" }}
+                />
+              </div>
+
+              <div>
+                <label>Class Name</label>
+                <input
+                  type="text"
+                  name="class_name"
+                  placeholder="e.g. TY-CSE-A"
+                  value={formData.class_name}
+                  onChange={handleFormChange}
+                  style={{ width: "100%", padding: "8px 10px", marginTop: "4px" }}
+                />
+              </div>
+
+              <div>
+                <label>Roll Number</label>
+                <input
+                  type="text"
+                  name="roll_number"
+                  placeholder="e.g. 24"
+                  value={formData.roll_number}
+                  onChange={handleFormChange}
+                  style={{ width: "100%", padding: "8px 10px", marginTop: "4px" }}
+                />
+              </div>
+
+              {formError && (
+                <div style={{ color: "#dc2626", fontSize: "0.9rem" }}>
+                  {formError}
+                </div>
+              )}
+
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "flex-end",
+                  gap: "10px",
+                  marginTop: "8px",
+                }}
+              >
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => setShowAddModal(false)}
+                  style={{ padding: "8px 14px", cursor: "pointer" }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  style={{ padding: "8px 14px", cursor: "pointer" }}
+                >
+                  {submitting ? "Saving..." : "Save Student"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

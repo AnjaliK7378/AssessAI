@@ -5,13 +5,14 @@ from sqlalchemy import (
     String,
     Text,
     Float,
+    Boolean,
     DateTime,
     ForeignKey,
     UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import relationship
-
+from sqlalchemy.dialects.postgresql import JSONB
 from database import Base
 
 
@@ -73,7 +74,8 @@ class Assessment(Base):
 
     description = Column(Text, nullable=True)
 
-    modality = Column(String(30), nullable=False)
+    modality = Column(String(100), nullable=False)  # e.g. "omr", "verbal", "sign", or comma-separated "omr,verbal,sign"
+    omr_template_url = Column(String(255), nullable=True)
     status = Column(String(20), default="draft", nullable=False)
 
     total_questions = Column(Integer, default=0, nullable=False)
@@ -134,7 +136,7 @@ class Question(Base):
     options = Column(Text, nullable=True)
     correct_answer = Column(Text, nullable=True)
     marks = Column(Float, default=1.0, nullable=False)
-
+    modality_constraints = Column(JSONB, nullable=True)    
     assessment = relationship(
         "Assessment",
         back_populates="questions",
@@ -184,10 +186,18 @@ class Submission(Base):
         nullable=False,
     )
 
+    reference_code = Column(String(30), unique=True, nullable=True, index=True)
+
     submitted_at = Column(
         DateTime(timezone=True),
         server_default=func.now(),
         nullable=False,
+    )
+
+    responses = relationship(
+        "SubmissionResponseItem",
+        back_populates="submission",
+        cascade="all, delete-orphan",
     )
 
     __table_args__ = (
@@ -198,7 +208,47 @@ class Submission(Base):
         ),
     )
 
+# -------------------------
+# SUBMISSION RESPONSE ITEM (PER-QUESTION AI & REVIEW DATA)
+# -------------------------
 
+class SubmissionResponseItem(Base):
+    __tablename__ = "submission_responses"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    submission_id = Column(
+        Integer,
+        ForeignKey("submissions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    question_id = Column(
+        Integer,
+        ForeignKey("questions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    modality = Column(String(30), nullable=False)  # "omr" | "verbal" | "sign" | "mcq"
+    media_url = Column(String(255), nullable=True)  # "/uploads/submissions/..."
+    raw_output = Column(Text, nullable=True)  # Whisper transcript, sign text, or OMR option
+
+    ai_score = Column(Float, default=0.0, nullable=False)
+    confidence_score = Column(Float, default=1.0, nullable=False)
+    is_low_confidence = Column(Boolean, default=False, nullable=False)
+    ai_feedback = Column(Text, nullable=True)
+
+    teacher_override_score = Column(Float, nullable=True)
+    teacher_comment = Column(Text, nullable=True)
+
+    submission = relationship(
+        "Submission",
+        back_populates="responses",
+    )
+
+    question = relationship("Question")
 # -------------------------
 # ASSESSMENT ATTEMPT MODEL
 # -------------------------

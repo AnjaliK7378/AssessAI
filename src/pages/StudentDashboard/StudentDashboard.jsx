@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
+import { getStudentDashboard, getAssessmentByCode } from "../../api";
 import "./StudentDashboard.css";
 
 function StudentDashboard() {
@@ -10,6 +11,8 @@ function StudentDashboard() {
   const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [joinCode, setJoinCode] = useState("");
+  const [joining, setJoining] = useState(false);
 
   // Fetch real dashboard data from backend
   const fetchDashboard = useCallback(async () => {
@@ -17,26 +20,7 @@ function StudentDashboard() {
       setLoading(true);
       setError("");
 
-      const token = localStorage.getItem("access_token");
-
-      const response = await fetch(
-        "http://127.0.0.1:8000/student/dashboard",
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(
-          errorData.detail || "Unable to load student dashboard."
-        );
-      }
-
-      const data = await response.json();
-
+      const data = await getStudentDashboard();
       setDashboard(data);
     } catch (err) {
       console.error("Dashboard error:", err);
@@ -50,11 +34,37 @@ function StudentDashboard() {
     fetchDashboard();
   }, [fetchDashboard]);
 
+  // Join an assessment using a teacher-shared code
+  const handleJoinByCode = async (e) => {
+    e.preventDefault();
+    if (!joinCode.trim() || joining) return;
+
+    try {
+      setJoining(true);
+      const found = await getAssessmentByCode(joinCode.trim());
+      navigate(`/student/instructions/${found.id}`);
+    } catch (err) {
+      alert(err.message || "Assessment code not found.");
+    } finally {
+      setJoining(false);
+    }
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem("access_token");
+    localStorage.removeItem("user");
+    localStorage.removeItem("role");
+    sessionStorage.clear();
+    navigate("/login", { replace: true });
+  };
+
   // Convert modality into student-friendly text
   const formatModality = (modality) => {
     const modalityMap = {
-      omr: "OMR / Image",
-      speech: "Speech",
+      omr: "OMR Sheet",
+      verbal: "Verbal / Speech",
+      sign: "Sign Language",
+      speech: "Verbal / Speech",
       sign_language: "Sign Language",
       mcq: "MCQ",
     };
@@ -118,23 +128,40 @@ function StudentDashboard() {
           <p>Learner Assessment System</p>
         </div>
 
-        <div className="student-profile">
-          <div className="student-avatar">
-            {(dashboard?.student_name || user.full_name || "S")
-              .charAt(0)
-              .toUpperCase()}
+        <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
+          <div className="student-profile">
+            <div className="student-avatar">
+              {(dashboard?.student_name || user.full_name || "S")
+                .charAt(0)
+                .toUpperCase()}
+            </div>
+
+            <div>
+              <strong>{dashboard?.student_name || user.full_name || "Student"}</strong>
+              <span>{dashboard?.class_name || user.class_name || "Class not assigned"}</span>
+            </div>
           </div>
 
-          <div>
-            <strong>{dashboard?.student_name || user.full_name || "Student"}</strong>
-            <span>{dashboard?.class_name || user.class_name || "Class not assigned"}</span>
-          </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            style={{
+              padding: "8px 16px",
+              borderRadius: "8px",
+              border: "1px solid #fecaca",
+              backgroundColor: "#fef2f2",
+              color: "#dc2626",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Logout
+          </button>
         </div>
       </header>
 
       {/* Main Content */}
       <main className="student-content">
-
         {/* Welcome */}
         <section className="student-welcome">
           <h2>
@@ -145,9 +172,42 @@ function StudentDashboard() {
           <p>Track your progress and complete your assigned assessments.</p>
         </section>
 
+        {/* Join by Assessment Code */}
+        <section className="student-welcome" style={{ marginTop: "12px" }}>
+          <form
+            onSubmit={handleJoinByCode}
+            style={{
+              display: "flex",
+              gap: "10px",
+              alignItems: "center",
+              flexWrap: "wrap",
+            }}
+          >
+            <input
+              type="text"
+              placeholder="Enter Assessment Code (e.g. ASM001)"
+              value={joinCode}
+              onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+              style={{
+                padding: "10px 14px",
+                borderRadius: "8px",
+                border: "1px solid #cbd5e1",
+                minWidth: "240px",
+              }}
+            />
+            <button
+              type="submit"
+              className="start-assessment-button"
+              disabled={joining || !joinCode.trim()}
+              style={{ width: "auto", marginTop: 0 }}
+            >
+              {joining ? "Checking..." : "Join Assessment →"}
+            </button>
+          </form>
+        </section>
+
         {/* Summary Cards */}
         <section className="student-summary">
-
           <div className="summary-card">
             <span>Available Tests</span>
             <strong>{dashboard?.available_tests ?? 0}</strong>
@@ -167,7 +227,6 @@ function StudentDashboard() {
             <span>Average Score</span>
             <strong>{dashboard?.average_score ?? 0}%</strong>
           </div>
-
         </section>
 
         {/* In Progress Assessments */}
@@ -351,6 +410,19 @@ function StudentDashboard() {
                       <strong>{formatDate(result.submitted_at)}</strong>
                     </div>
                   </div>
+
+                  {["evaluated", "finalized"].includes(
+                    result.status?.toLowerCase()
+                  ) && (
+                    <button
+                      className="start-assessment-button"
+                      onClick={() =>
+                        navigate(`/student/result/${result.assessment_id}`)
+                      }
+                    >
+                      View Result →
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -360,7 +432,6 @@ function StudentDashboard() {
             </div>
           )}
         </section>
-
       </main>
     </div>
   );

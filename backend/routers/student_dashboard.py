@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models import Assessment, Submission, AssessmentAttempt
 from dependencies import get_current_user
-
+from sqlalchemy import func
 
 router = APIRouter(
     prefix="/student",
@@ -28,7 +28,8 @@ def get_student_dashboard(
 
     # Fetch active assessments for the student's class
     assessments = db.query(Assessment).filter(
-        Assessment.class_name == student.class_name,
+        func.lower(func.trim(Assessment.class_name))
+        == func.lower(func.trim(student.class_name)),
         Assessment.status == "active",
     ).all()
 

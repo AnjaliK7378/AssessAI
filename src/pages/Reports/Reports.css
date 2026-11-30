@@ -666,3 +666,18 @@
     width: 100%;
   }
 }
+
+
+.reports-chart-bar.green {
+  background: #10b981;
+  color: #ffffff;
+}
+
+.reports-modality-card.green .reports-modality-icon {
+  background: #ecfdf5;
+  color: #059669;
+}
+
+.reports-modality-card.green .reports-mini-fill {
+  background: #10b981;
+}

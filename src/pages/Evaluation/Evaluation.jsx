@@ -1,52 +1,136 @@
-
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { getTeacherResults } from "../../api";
 import "./Evaluation.css";
 
 function Evaluation() {
+  const [evaluations, setEvaluations] = useState([]);
   const [selectedEvaluation, setSelectedEvaluation] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  const evaluations = [
-    {
-      id: "EVAL001",
-      student: "Rahul Patil",
-      modality: "OMR",
-      prediction: "Option A",
-      confidence: "96%",
-      routing: "Direct Evaluation",
-      vlm: "No",
-      status: "Completed",
-    },
-    {
-      id: "EVAL002",
-      student: "Priya Sharma",
-      modality: "Speech",
-      prediction: "Partially Correct",
-      confidence: "72%",
-      routing: "VLM Escalation",
-      vlm: "Yes",
-      status: "Completed",
-    },
-    {
-      id: "EVAL003",
-      student: "Amit Joshi",
-      modality: "Sign Language",
-      prediction: "Uncertain",
-      confidence: "48%",
-      routing: "Teacher Review",
-      vlm: "Yes",
-      status: "Pending",
-    },
-    {
-      id: "EVAL004",
-      student: "Neha Kulkarni",
-      modality: "OMR",
-      prediction: "Option C",
-      confidence: "94%",
-      routing: "Direct Evaluation",
-      vlm: "No",
-      status: "Completed",
-    },
-  ];
+  const normalizeModality = (modality) => {
+    const val = modality?.toLowerCase();
+    if (val === "speech") return "verbal";
+    if (val === "sign_language") return "sign";
+    return val || "other";
+  };
+
+  const formatModalityLabel = (modality) => {
+    const normalized = normalizeModality(modality);
+    const labelMap = {
+      mcq: "MCQ",
+      omr: "OMR Sheet",
+      verbal: "Verbal / Speech",
+      sign: "Sign Language",
+    };
+    return labelMap[normalized] || modality || "Other";
+  };
+
+  const mapSubmissionToEvaluation = (item, index) => {
+    const rawModality = item.modality || "mcq";
+    const normalizedModality = normalizeModality(rawModality);
+    const statusLower = (item.status || "pending").toLowerCase();
+
+    const isCompleted = ["evaluated", "finalized", "completed"].includes(
+      statusLower
+    );
+
+    const numericConfidence =
+      typeof item.confidence === "number"
+        ? item.confidence <= 1
+          ? Math.round(item.confidence * 100)
+          : Math.round(item.confidence)
+        : parseInt(item.confidence, 10);
+
+    const hasScore =
+      item.score !== null &&
+      item.score !== undefined &&
+      Number(item.total_marks) > 0;
+
+    const scoreRatio = hasScore
+      ? Number(item.score) / Number(item.total_marks)
+      : null;
+
+    const confidenceValue = !Number.isNaN(numericConfidence)
+      ? Math.min(100, Math.max(0, numericConfidence))
+      : statusLower === "teacher_review" || statusLower === "under_review"
+      ? 48
+      : !isCompleted && !hasScore
+      ? 0
+      : scoreRatio !== null
+      ? Math.min(99, Math.max(40, Math.round(scoreRatio * 100)))
+      : 85;
+
+    let routing = item.routing || item.decision_route;
+    if (!routing) {
+      if (statusLower === "teacher_review" || statusLower === "under_review") {
+        routing = "Teacher Review";
+      } else if (!isCompleted && !hasScore) {
+        routing = "Teacher Review";
+      } else if (confidenceValue < 80 && normalizedModality !== "mcq") {
+        routing = "VLM Escalation";
+      } else {
+        routing = "Direct Evaluation";
+      }
+    }
+
+    const vlmUsed =
+      typeof item.vlm_used === "boolean"
+        ? item.vlm_used
+          ? "Yes"
+          : "No"
+        : item.vlm === "Yes" || routing === "VLM Escalation"
+        ? "Yes"
+        : "No";
+
+    
+    
+    
+
+    const predictionText =
+      item.ai_prediction ||
+      item.prediction ||
+      (hasScore
+        ? `Score: ${item.score} / ${item.total_marks}`
+        : isCompleted
+        ? "Evaluated"
+        : "Awaiting AI Output");
+
+    return {
+      id: item.submission_id ? `SUB-${item.submission_id}` : `EVAL-${index + 1}`,
+      submissionId: item.submission_id,
+      student: item.student_name || `Student #${item.student_id || index + 1}`,
+      assessmentTitle: item.assessment_title || "",
+      modality: formatModalityLabel(rawModality),
+      modalitySlug: normalizedModality,
+      prediction: predictionText,
+      confidence: `${confidenceValue}%`,
+      confidenceNum: confidenceValue,
+      routing,
+      vlm: vlmUsed,
+      status: isCompleted ? "Completed" : "Pending",
+    };
+  };
+
+  const fetchEvaluations = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError("");
+
+      const data = await getTeacherResults();
+      const list = Array.isArray(data) ? data : [];
+      setEvaluations(list.map(mapSubmissionToEvaluation));
+    } catch (err) {
+      console.error("Evaluation fetch error:", err);
+      setError(err.message || "Unable to load evaluation records.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchEvaluations();
+  }, [fetchEvaluations]);
 
   const totalEvaluations = evaluations.length;
   const directCount = evaluations.filter(
@@ -59,7 +143,12 @@ function Evaluation() {
     (e) => e.routing === "Teacher Review"
   ).length;
 
-  const getConfidence = (confidence) => parseInt(confidence);
+  const getConfidence = (evaluation) => {
+    if (typeof evaluation.confidenceNum === "number") {
+      return evaluation.confidenceNum;
+    }
+    return parseInt(evaluation.confidence, 10) || 0;
+  };
 
   const getConfidenceLabel = (confidence) => {
     if (confidence >= 80) return "High Confidence";
@@ -74,9 +163,10 @@ function Evaluation() {
   };
 
   const getModalityIcon = (modality) => {
-    if (modality === "OMR") return "📄";
-    if (modality === "Speech") return "🎤";
-    if (modality === "Sign Language") return "🤟";
+    const val = normalizeModality(modality);
+    if (val === "omr" || modality === "OMR Sheet") return "📄";
+    if (val === "verbal" || modality?.toLowerCase().includes("speech")) return "🎤";
+    if (val === "sign" || modality?.toLowerCase().includes("sign")) return "🤟";
     return "📝";
   };
 
@@ -107,14 +197,35 @@ function Evaluation() {
           </p>
         </div>
 
-        <div className="header-ai-badge">
-          <span className="ai-badge-icon">✦</span>
-          <div>
-            <strong>AssessAI Engine</strong>
-            <span>Evaluation Monitoring</span>
+        <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
+          <button
+            type="button"
+            className="evaluation-view-button"
+            onClick={fetchEvaluations}
+            disabled={loading}
+          >
+            {loading ? "Refreshing..." : "↻ Refresh"}
+          </button>
+
+          <div className="header-ai-badge">
+            <span className="ai-badge-icon">✦</span>
+            <div>
+              <strong>AssessAI Engine</strong>
+              <span>Evaluation Monitoring</span>
+            </div>
           </div>
         </div>
       </div>
+
+      {/* ERROR BANNER */}
+      {error && (
+        <div className="results-error" style={{ marginBottom: "20px" }}>
+          <span>⚠️ {error}</span>
+          <button type="button" onClick={fetchEvaluations}>
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* SUMMARY CARDS */}
       <div className="evaluation-stats">
@@ -189,7 +300,7 @@ function Evaluation() {
             <div className="workflow-icon">📥</div>
             <span className="workflow-number">STEP 01</span>
             <h3>Student Input</h3>
-            <p>Image, audio or sign language response</p>
+            <p>MCQ, OMR sheet, speech or sign response</p>
           </div>
 
           <div className="workflow-connector">
@@ -265,108 +376,128 @@ function Evaluation() {
             <p>Explore individual AI predictions and decision routes.</p>
           </div>
 
-          <div className="records-count">
-            {evaluations.length} Records
+          <div className="records-count">{evaluations.length} Records</div>
+        </div>
+
+        {loading ? (
+          <div className="no-assessments">
+            <p>Loading evaluation records...</p>
           </div>
-        </div>
+        ) : evaluations.length === 0 ? (
+          <div className="no-assessments">
+            <p>No evaluation records available yet.</p>
+          </div>
+        ) : (
+          <div className="evaluation-cards-grid">
+            {evaluations.map((evaluation) => {
+              const confidence = getConfidence(evaluation);
+              const routeClass = getRouteClass(evaluation.routing);
+              const confidenceColor = getConfidenceColor(confidence);
 
-        <div className="evaluation-cards-grid">
-          {evaluations.map((evaluation) => {
-            const confidence = getConfidence(evaluation.confidence);
-            const routeClass = getRouteClass(evaluation.routing);
-            const confidenceColor = getConfidenceColor(confidence);
-
-            return (
-              <div className="evaluation-card" key={evaluation.id}>
-                <div className="evaluation-card-header">
-                  <div className={`modality-icon ${evaluation.modality.toLowerCase().replace(" ", "-")}`}>
-                    {getModalityIcon(evaluation.modality)}
-                  </div>
-
-                  <div className="evaluation-card-heading">
-                    <span className="evaluation-id">{evaluation.id}</span>
-                    <h3>{evaluation.student}</h3>
-                  </div>
-
-                  <span className={`evaluation-status-badge ${evaluation.status.toLowerCase()}`}>
-                    {evaluation.status}
-                  </span>
-                </div>
-
-                <div className="evaluation-modality-row">
-                  <span className="modality-label">INPUT TYPE</span>
-                  <span className="modality-value">
-                    {getModalityIcon(evaluation.modality)} {evaluation.modality}
-                  </span>
-                </div>
-
-                <div className="prediction-box">
-                  <span className="prediction-label">AI PREDICTION</span>
-                  <h2>{evaluation.prediction}</h2>
-                </div>
-
-                {/* CONFIDENCE METER */}
-                <div className="confidence-section">
-                  <div className="confidence-top">
-                    <div>
-                      <span className="confidence-title">Model Confidence</span>
-                      <small>{getConfidenceLabel(confidence)}</small>
+              return (
+                <div className="evaluation-card" key={evaluation.id}>
+                  <div className="evaluation-card-header">
+                    <div className={`modality-icon ${evaluation.modalitySlug}`}>
+                      {getModalityIcon(evaluation.modality)}
                     </div>
-                    <strong style={{ color: confidenceColor }}>
-                      {evaluation.confidence}
-                    </strong>
+
+                    <div className="evaluation-card-heading">
+                      <span className="evaluation-id">{evaluation.id}</span>
+                      <h3>{evaluation.student}</h3>
+                    </div>
+
+                    <span
+                      className={`evaluation-status-badge ${evaluation.status.toLowerCase()}`}
+                    >
+                      {evaluation.status}
+                    </span>
                   </div>
 
-                  <div className="confidence-track">
-                    <div
-                      className="confidence-fill"
-                      style={{
-                        width: `${confidence}%`,
-                        background: confidenceColor,
-                      }}
-                    ></div>
+                  <div className="evaluation-modality-row">
+                    <span className="modality-label">INPUT TYPE</span>
+                    <span className="modality-value">
+                      {getModalityIcon(evaluation.modality)} {evaluation.modality}
+                    </span>
                   </div>
 
-                  <div className="confidence-scale">
-                    <span>0%</span>
-                    <span>50%</span>
-                    <span>100%</span>
+                  <div className="prediction-box">
+                    <span className="prediction-label">AI PREDICTION</span>
+                    <h2>{evaluation.prediction}</h2>
+                  </div>
+
+                  {/* CONFIDENCE METER */}
+                  <div className="confidence-section">
+                    <div className="confidence-top">
+                      <div>
+                        <span className="confidence-title">Model Confidence</span>
+                        <small>{getConfidenceLabel(confidence)}</small>
+                      </div>
+                      <strong style={{ color: confidenceColor }}>
+                        {evaluation.confidence}
+                      </strong>
+                    </div>
+
+                    <div className="confidence-track">
+                      <div
+                        className="confidence-fill"
+                        style={{
+                          width: `${confidence}%`,
+                          background: confidenceColor,
+                        }}
+                      ></div>
+                    </div>
+
+                    <div className="confidence-scale">
+                      <span>0%</span>
+                      <span>50%</span>
+                      <span>100%</span>
+                    </div>
+                  </div>
+
+                  {/* ROUTING */}
+                  <div className={`routing-box ${routeClass}`}>
+                    <div className="routing-icon">
+                      {getRouteIcon(evaluation.routing)}
+                    </div>
+                    <div className="routing-text">
+                      <span>DECISION ROUTE</span>
+                      <strong>{evaluation.routing}</strong>
+                    </div>
+                  </div>
+
+                  <div className="evaluation-card-footer">
+                    <div className="vlm-indicator">
+                      <span
+                        className={`vlm-dot ${
+                          evaluation.vlm === "Yes"
+                            ? "vlm-active"
+                            : "vlm-inactive"
+                        }`}
+                      ></span>
+                      VLM {evaluation.vlm === "Yes" ? "Used" : "Not Used"}
+                    </div>
+
+                    <button
+                      type="button"
+                      className="evaluation-view-button"
+                      onClick={() => setSelectedEvaluation(evaluation)}
+                    >
+                      View Details <span>↗</span>
+                    </button>
                   </div>
                 </div>
-
-                {/* ROUTING */}
-                <div className={`routing-box ${routeClass}`}>
-                  <div className="routing-icon">
-                    {getRouteIcon(evaluation.routing)}
-                  </div>
-                  <div className="routing-text">
-                    <span>DECISION ROUTE</span>
-                    <strong>{evaluation.routing}</strong>
-                  </div>
-                </div>
-
-                <div className="evaluation-card-footer">
-                  <div className="vlm-indicator">
-                    <span className={`vlm-dot ${evaluation.vlm === "Yes" ? "vlm-active" : "vlm-inactive"}`}></span>
-                    VLM {evaluation.vlm === "Yes" ? "Used" : "Not Used"}
-                  </div>
-
-                  <button
-                    className="evaluation-view-button"
-                    onClick={() => setSelectedEvaluation(evaluation)}
-                  >
-                    View Details <span>↗</span>
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* DETAIL PANEL */}
       {selectedEvaluation && (
-        <div className="evaluation-detail-overlay" onClick={() => setSelectedEvaluation(null)}>
+        <div
+          className="evaluation-detail-overlay"
+          onClick={() => setSelectedEvaluation(null)}
+        >
           <div
             className="evaluation-detail-modal"
             onClick={(e) => e.stopPropagation()}
@@ -375,10 +506,13 @@ function Evaluation() {
               <div>
                 <span className="section-eyebrow">EVALUATION INSIGHTS</span>
                 <h2>Evaluation Details</h2>
-                <p>{selectedEvaluation.id} · {selectedEvaluation.student}</p>
+                <p>
+                  {selectedEvaluation.id} · {selectedEvaluation.student}
+                </p>
               </div>
 
               <button
+                type="button"
                 className="detail-close-button"
                 onClick={() => setSelectedEvaluation(null)}
               >
@@ -394,7 +528,10 @@ function Evaluation() {
               </div>
               <div className="detail-summary-item">
                 <span>Response Type</span>
-                <strong>{getModalityIcon(selectedEvaluation.modality)} {selectedEvaluation.modality}</strong>
+                <strong>
+                  {getModalityIcon(selectedEvaluation.modality)}{" "}
+                  {selectedEvaluation.modality}
+                </strong>
               </div>
               <div className="detail-summary-item">
                 <span>Prediction</span>
@@ -416,7 +553,9 @@ function Evaluation() {
                   <div className="journey-marker">✓</div>
                   <div className="journey-content">
                     <strong>Student Response Received</strong>
-                    <span>{selectedEvaluation.modality} input received by system</span>
+                    <span>
+                      {selectedEvaluation.modality} input received by system
+                    </span>
                   </div>
                 </div>
 
@@ -424,7 +563,9 @@ function Evaluation() {
                   <div className="journey-marker">✓</div>
                   <div className="journey-content">
                     <strong>AI Model Prediction</strong>
-                    <span>Prediction generated: {selectedEvaluation.prediction}</span>
+                    <span>
+                      Prediction generated: {selectedEvaluation.prediction}
+                    </span>
                   </div>
                 </div>
 
@@ -432,7 +573,9 @@ function Evaluation() {
                   <div className="journey-marker">✓</div>
                   <div className="journey-content">
                     <strong>Confidence Analysis</strong>
-                    <span>Model confidence: {selectedEvaluation.confidence}</span>
+                    <span>
+                      Model confidence: {selectedEvaluation.confidence}
+                    </span>
                   </div>
                 </div>
 
@@ -444,7 +587,13 @@ function Evaluation() {
                   </div>
                 </div>
 
-                <div className={`journey-item ${selectedEvaluation.status === "Completed" ? "completed-step" : "pending-step"}`}>
+                <div
+                  className={`journey-item ${
+                    selectedEvaluation.status === "Completed"
+                      ? "completed-step"
+                      : "pending-step"
+                  }`}
+                >
                   <div className="journey-marker">
                     {selectedEvaluation.status === "Completed" ? "✓" : "5"}
                   </div>
@@ -461,7 +610,11 @@ function Evaluation() {
             </div>
 
             {/* DECISION EXPLANATION */}
-            <div className={`detail-decision-box ${getRouteClass(selectedEvaluation.routing)}`}>
+            <div
+              className={`detail-decision-box ${getRouteClass(
+                selectedEvaluation.routing
+              )}`}
+            >
               <div className="decision-icon">
                 {getRouteIcon(selectedEvaluation.routing)}
               </div>

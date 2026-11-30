@@ -8,7 +8,6 @@ from pydantic import BaseModel, ConfigDict, Field
 # -------------------------
 # Question Schemas
 # -------------------------
-
 class QuestionCreate(BaseModel):
     question_number: int = Field(gt=0)
     question_text: str = Field(min_length=1)
@@ -16,6 +15,7 @@ class QuestionCreate(BaseModel):
     options: Optional[str] = None
     correct_answer: Optional[str] = None
     marks: float = Field(default=1.0, gt=0)
+    modality_constraints: Optional[str] = None
 
 
 class QuestionResponse(BaseModel):
@@ -29,6 +29,7 @@ class QuestionResponse(BaseModel):
     options: Optional[str] = None
     correct_answer: Optional[str] = None
     marks: float
+    modality_constraints: Optional[str] = None
 
 
 # -------------------------
@@ -42,7 +43,8 @@ class AssessmentCreate(BaseModel):
     class_name: str = Field(min_length=1, max_length=50)
     description: Optional[str] = None
 
-    modality: str
+    modality: str = Field(min_length=1, max_length=100)
+    omr_template_url: Optional[str] = None
     status: str = "draft"
 
     # Assessment timing settings
@@ -63,6 +65,7 @@ class AssessmentResponse(BaseModel):
     class_name: str
     description: Optional[str] = None
     modality: str
+    omr_template_url: Optional[str] = None
     status: str
     total_questions: int
 
@@ -122,14 +125,47 @@ class SubmissionCreate(BaseModel):
     answers: dict[str, str]
 
 
+class SubmissionResponseItemOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    question_id: int
+    modality: str
+    media_url: Optional[str] = None
+    raw_output: Optional[str] = None
+    ai_score: float
+    confidence_score: float
+    is_low_confidence: bool
+    ai_feedback: Optional[str] = None
+    teacher_override_score: Optional[float] = None
+    teacher_comment: Optional[str] = None
+
+
 class SubmissionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     student_id: int
     assessment_id: int
+    reference_code: Optional[str] = None
     answers: str
     score: Optional[float] = None
     total_marks: float
     status: str
     submitted_at: Optional[datetime] = None
+    responses: list[SubmissionResponseItemOut] = Field(default_factory=list)
+
+
+# -------------------------
+# TEACHER REVIEW & OVERRIDE SCHEMAS (SCREEN 10)
+# -------------------------
+
+class ResponseOverrideInput(BaseModel):
+    response_id: int
+    teacher_override_score: float = Field(ge=0)
+    teacher_comment: Optional[str] = None
+
+
+class SubmissionReviewRequest(BaseModel):
+    overrides: list[ResponseOverrideInput] = Field(default_factory=list)
+    finalize: bool = True

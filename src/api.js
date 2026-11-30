@@ -124,7 +124,18 @@ export const submitAssessment = async (submissionData) => {
   return handleResponse(response);
 };
 
+// SUBMIT MULTIMODAL ASSESSMENT (OMR / VERBAL / SIGN)
+export const submitMultimodalAssessment = async (formData) => {
+  const response = await fetch(`${API_BASE_URL}/submissions/multimodal`, {
+    method: "POST",
+    headers: {
+      ...getAuthHeaders(),
+    },
+    body: formData,
+  });
 
+  return handleResponse(response);
+};
 // ==========================================
 // GET TEACHER DASHBOARD STATISTICS
 // ==========================================
@@ -167,6 +178,143 @@ export const getTeacherStudents = async () => {
       ...getAuthHeaders(),
     },
   });
+
+  return handleResponse(response);
+};
+
+
+
+// GET STUDENT DASHBOARD
+export const getStudentDashboard = async () => {
+  const response = await fetch(
+    `${API_BASE_URL}/student/dashboard`,
+    {
+      method: "GET",
+      headers: {
+        ...getAuthHeaders(),
+      },
+    }
+  );
+
+  return handleResponse(response);
+};
+
+
+// CREATE ASSESSMENT WITH OMR TEMPLATE (MULTIPART)
+export const createAssessmentWithTemplate = async (formData) => {
+  const response = await fetch(`${API_BASE_URL}/assessments/with-template`, {
+    method: "POST",
+    headers: {
+      ...getAuthHeaders(),
+    },
+    body: formData,
+  });
+
+  return handleResponse(response);
+};
+
+// GET ASSESSMENT BY CODE
+export const getAssessmentByCode = async (code) => {
+  const response = await fetch(
+    `${API_BASE_URL}/assessments/code/${encodeURIComponent(code)}`,
+    {
+      headers: {
+        ...getAuthHeaders(),
+      },
+    }
+  );
+
+  return handleResponse(response);
+};
+
+// GET SINGLE SUBMISSION DETAIL FOR TEACHER REVIEW (SCREEN 10)
+export const getTeacherSubmissionDetail = async (submissionId) => {
+  const response = await fetch(
+    `${API_BASE_URL}/teacher/submissions/${submissionId}`,
+    {
+      headers: {
+        ...getAuthHeaders(),
+      },
+    }
+  );
+
+  return handleResponse(response);
+};
+
+// OVERRIDE SCORES & FINALIZE SUBMISSION (SCREEN 10)
+export const reviewSubmissionScores = async (submissionId, payload) => {
+  const response = await fetch(
+    `${API_BASE_URL}/teacher/submissions/${submissionId}/review`,
+    {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...getAuthHeaders(),
+      },
+      body: JSON.stringify(payload),
+    }
+  );
+
+  return handleResponse(response);
+};
+
+// GET STUDENT RESULT BY ASSESSMENT ID
+// GET STUDENT RESULT BY ASSESSMENT ID
+export const getStudentResult = async (assessmentId) => {
+  const dashboardData = await getStudentDashboard();
+
+  const lists = [
+    dashboardData?.recent_results,
+    dashboardData?.completed_assessments,
+    dashboardData?.results,
+    dashboardData?.submissions,
+    dashboardData?.assessments,
+  ].filter(Array.isArray);
+
+  for (const list of lists) {
+    const match = list.find(
+      (item) =>
+        String(item.assessment_id ?? item.id) === String(assessmentId)
+    );
+    if (match) {
+      return {
+        ...match,
+        assessment: {
+          title: match.title || "Assessment",
+          subject: match.subject || "General",
+        },
+      };
+    }
+  }
+
+  throw new Error("Result not found for this assessment.");
+};
+
+// REGISTER NEW STUDENT
+export const registerStudent = async (studentData) => {
+  const response = await fetch(`${API_BASE_URL}/auth/register/student`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getAuthHeaders(),
+    },
+    body: JSON.stringify(studentData),
+  });
+
+  return handleResponse(response);
+};
+
+// REMOVE STUDENT FROM DATABASE
+export const deleteStudent = async (studentId) => {
+  const response = await fetch(
+    `${API_BASE_URL}/teacher/students/${studentId}`,
+    {
+      method: "DELETE",
+      headers: {
+        ...getAuthHeaders(),
+      },
+    }
+  );
 
   return handleResponse(response);
 };
