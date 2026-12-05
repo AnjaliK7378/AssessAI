@@ -17,6 +17,7 @@ import StudentInstructions from "./pages/StudentInstructions/StudentInstructions
 import StudentTest from "./pages/StudentTest/StudentTest";
 import StudentResult from "./pages/StudentResult/StudentResult";
 import Settings from "./pages/Settings/Settings";
+import Register from "./pages/Register/Register";
 function App() {
   return (
     <BrowserRouter>
@@ -101,6 +102,10 @@ function App() {
           path="/student/result/:assessmentId"
           element={<StudentResult />}
         />
+        <Route 
+          path="/register" 
+          element={<Register />} />
+
       </Routes>
 
     </BrowserRouter>

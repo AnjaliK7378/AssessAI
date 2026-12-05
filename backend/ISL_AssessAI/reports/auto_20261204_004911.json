@@ -1,0 +1,92 @@
+{
+  "student_name": "",
+  "student_id": "",
+  "sentence": "Sentence 1: HELLO → FRIEND",
+  "video": "WIN_20261204_00_47_51_Pro.mp4",
+  "generated_at": "2026-12-04T00:49:11",
+  "extraction": {
+    "video_duration_s": 14.15,
+    "segments_found": 2,
+    "confidence_threshold": 0.5,
+    "detected_sequence": [
+      null,
+      null
+    ],
+    "signs": [
+      {
+        "index": 1,
+        "start": 1.5,
+        "end": 4.8,
+        "predicted": "father",
+        "confidence": 0.3128,
+        "top3": [
+          {
+            "word": "father",
+            "probability": 0.3128
+          },
+          {
+            "word": "tea",
+            "probability": 0.2249
+          },
+          {
+            "word": "mother",
+            "probability": 0.0784
+          }
+        ],
+        "word": null,
+        "status": "low_confidence"
+      },
+      {
+        "index": 2,
+        "start": 7.5,
+        "end": 12.3,
+        "predicted": "friend",
+        "confidence": 0.2374,
+        "top3": [
+          {
+            "word": "friend",
+            "probability": 0.2374
+          },
+          {
+            "word": "teacher",
+            "probability": 0.2214
+          },
+          {
+            "word": "he",
+            "probability": 0.1264
+          }
+        ],
+        "word": null,
+        "status": "low_confidence"
+      }
+    ]
+  },
+  "cross_check": {
+    "expected": [
+      "hello",
+      "friend"
+    ],
+    "detected_sequence": [
+      null,
+      null
+    ],
+    "alignment": [
+      {
+        "type": "wrong",
+        "expected": "hello",
+        "detected": null
+      },
+      {
+        "type": "wrong",
+        "expected": "friend",
+        "detected": null
+      }
+    ],
+    "correct": 0,
+    "total_expected": 2,
+    "score_percent": 0.0,
+    "missing": 0,
+    "wrong": 2,
+    "extra": 0
+  }
+}

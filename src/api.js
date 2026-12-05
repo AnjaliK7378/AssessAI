@@ -318,3 +318,15 @@ export const deleteStudent = async (studentId) => {
 
   return handleResponse(response);
 };
+
+
+export async function registerTeacher(payload) {
+  const res = await fetch(`${API_BASE_URL}/auth/register/teacher`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "Teacher registration failed.");
+  return data;
+}

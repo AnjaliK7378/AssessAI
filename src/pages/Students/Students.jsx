@@ -406,120 +406,114 @@ function Students() {
       {/* Add Student Modal */}
       {showAddModal && (
         <div
+          className="student-modal-backdrop"
           onClick={() => !submitting && setShowAddModal(false)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            backgroundColor: "rgba(15, 23, 42, 0.5)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 1000,
-            padding: "16px",
-          }}
         >
           <div
+            className="student-modal-card"
             onClick={(e) => e.stopPropagation()}
-            style={{
-              backgroundColor: "#fff",
-              borderRadius: "12px",
-              padding: "24px",
-              width: "100%",
-              maxWidth: "440px",
-            }}
           >
-            <h2 style={{ marginTop: 0 }}>Add Student</h2>
-
-            <form
-              onSubmit={handleAddStudent}
-              style={{ display: "flex", flexDirection: "column", gap: "12px" }}
-            >
+            <div className="student-modal-header">
               <div>
-                <label>Full Name *</label>
+                <span className="student-modal-tag">NEW LEARNER</span>
+                <h2>Add Student</h2>
+                <p>Register a student into the assessment directory.</p>
+              </div>
+
+              <button
+                type="button"
+                className="student-modal-close"
+                disabled={submitting}
+                onClick={() => setShowAddModal(false)}
+                aria-label="Close modal"
+              >
+                ×
+              </button>
+            </div>
+
+            <form className="student-modal-form" onSubmit={handleAddStudent}>
+              <div className="student-form-group">
+                <label htmlFor="student-full-name">Full Name *</label>
                 <input
+                  id="student-full-name"
                   type="text"
                   name="full_name"
+                  placeholder="e.g. Riya Kulkarni"
                   value={formData.full_name}
                   onChange={handleFormChange}
                   required
-                  style={{ width: "100%", padding: "8px 10px", marginTop: "4px" }}
                 />
               </div>
 
-              <div>
-                <label>Email *</label>
+              <div className="student-form-group">
+                <label htmlFor="student-email">Email *</label>
                 <input
+                  id="student-email"
                   type="email"
                   name="email"
+                  placeholder="e.g. riya@example.com"
                   value={formData.email}
                   onChange={handleFormChange}
                   required
-                  style={{ width: "100%", padding: "8px 10px", marginTop: "4px" }}
                 />
               </div>
 
-              <div>
-                <label>Password *</label>
+              <div className="student-form-group">
+                <label htmlFor="student-password">Password *</label>
                 <input
+                  id="student-password"
                   type="password"
                   name="password"
+                  placeholder="Create a temporary password"
                   value={formData.password}
                   onChange={handleFormChange}
                   required
-                  style={{ width: "100%", padding: "8px 10px", marginTop: "4px" }}
                 />
               </div>
 
-              <div>
-                <label>Class Name</label>
-                <input
-                  type="text"
-                  name="class_name"
-                  placeholder="e.g. TY-CSE-A"
-                  value={formData.class_name}
-                  onChange={handleFormChange}
-                  style={{ width: "100%", padding: "8px 10px", marginTop: "4px" }}
-                />
-              </div>
+              <div className="student-form-row">
+                <div className="student-form-group">
+                  <label htmlFor="student-class">Class Name</label>
+                  <input
+                    id="student-class"
+                    type="text"
+                    name="class_name"
+                    placeholder="e.g. TY-CSE-A"
+                    value={formData.class_name}
+                    onChange={handleFormChange}
+                  />
+                </div>
 
-              <div>
-                <label>Roll Number</label>
-                <input
-                  type="text"
-                  name="roll_number"
-                  placeholder="e.g. 24"
-                  value={formData.roll_number}
-                  onChange={handleFormChange}
-                  style={{ width: "100%", padding: "8px 10px", marginTop: "4px" }}
-                />
+                <div className="student-form-group">
+                  <label htmlFor="student-roll">Roll Number</label>
+                  <input
+                    id="student-roll"
+                    type="text"
+                    name="roll_number"
+                    placeholder="e.g. 24"
+                    value={formData.roll_number}
+                    onChange={handleFormChange}
+                  />
+                </div>
               </div>
 
               {formError && (
-                <div style={{ color: "#dc2626", fontSize: "0.9rem" }}>
-                  {formError}
-                </div>
+                <div className="student-form-error">⚠️ {formError}</div>
               )}
 
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "flex-end",
-                  gap: "10px",
-                  marginTop: "8px",
-                }}
-              >
+              <div className="student-modal-actions">
                 <button
                   type="button"
+                  className="student-btn-secondary"
                   disabled={submitting}
                   onClick={() => setShowAddModal(false)}
-                  style={{ padding: "8px 14px", cursor: "pointer" }}
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
+                  className="student-btn-primary"
                   disabled={submitting}
-                  style={{ padding: "8px 14px", cursor: "pointer" }}
                 >
                   {submitting ? "Saving..." : "Save Student"}
                 </button>

@@ -1,0 +1,67 @@
+{
+  "student_name": "",
+  "student_id": "",
+  "sentence": "Sentence 1: HELLO → FRIEND",
+  "video": "signer2_segment_01.mp4",
+  "generated_at": "2026-12-04T00:38:09",
+  "extraction": {
+    "video_duration_s": 5.48,
+    "segments_found": 1,
+    "confidence_threshold": 0.5,
+    "detected_sequence": [
+      null
+    ],
+    "signs": [
+      {
+        "index": 1,
+        "start": 0.1,
+        "end": 5.31,
+        "predicted": "father",
+        "confidence": 0.1973,
+        "top3": [
+          {
+            "word": "father",
+            "probability": 0.1973
+          },
+          {
+            "word": "hello",
+            "probability": 0.1625
+          },
+          {
+            "word": "tea",
+            "probability": 0.1479
+          }
+        ],
+        "word": null,
+        "status": "low_confidence"
+      }
+    ]
+  },
+  "cross_check": {
+    "expected": [
+      "hello",
+      "friend"
+    ],
+    "detected_sequence": [
+      null
+    ],
+    "alignment": [
+      {
+        "type": "missing",
+        "expected": "hello",
+        "detected": null
+      },
+      {
+        "type": "wrong",
+        "expected": "friend",
+        "detected": null
+      }
+    ],
+    "correct": 0,
+    "total_expected": 2,
+    "score_percent": 0.0,
+    "missing": 1,
+    "wrong": 1,
+    "extra": 0
+  }
+}

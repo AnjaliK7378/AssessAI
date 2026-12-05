@@ -85,6 +85,7 @@ function Dashboard() {
   { key: "sign", label: "Sign Language", icon: "🤟", color: "#8b5cf6" },
 ];
 
+
   const modalityData = modalityConfig.map((item) => {
     const count = results.filter(
       (result) => result.modality?.toLowerCase() === item.key

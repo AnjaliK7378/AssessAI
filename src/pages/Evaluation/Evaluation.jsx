@@ -394,17 +394,17 @@ function Evaluation() {
               const routeClass = getRouteClass(evaluation.routing);
               const confidenceColor = getConfidenceColor(confidence);
 
-              return (
-                <div className="evaluation-card" key={evaluation.id}>
-                  <div className="evaluation-card-header">
-                    <div className={`modality-icon ${evaluation.modalitySlug}`}>
-                      {getModalityIcon(evaluation.modality)}
-                    </div>
+                return (
+                  <div className="evaluation-card" key={evaluation.id}>
+                    <div className="evaluation-card-header">
+                      <div className={`modality-icon ${evaluation.modalitySlug}`}>
+                        {getModalityIcon(evaluation.modality)}
+                      </div>
 
-                    <div className="evaluation-card-heading">
-                      <span className="evaluation-id">{evaluation.id}</span>
-                      <h3>{evaluation.student}</h3>
-                    </div>
+                      <div className="evaluation-card-heading">
+                        <span className="evaluation-id">{evaluation.id}</span>
+                        <h3>{evaluation.student}</h3>
+                      </div>
 
                     <span
                       className={`evaluation-status-badge ${evaluation.status.toLowerCase()}`}
@@ -579,8 +579,16 @@ function Evaluation() {
                   </div>
                 </div>
 
-                <div className="journey-item active-step">
-                  <div className="journey-marker">4</div>
+                <div
+                  className={`journey-item ${
+                    selectedEvaluation.status === "Completed"
+                      ? "completed-step"
+                      : "active-step"
+                  }`}
+                >
+                  <div className="journey-marker">
+                    {selectedEvaluation.status === "Completed" ? "✓" : "4"}
+                  </div>
                   <div className="journey-content">
                     <strong>Routing Decision</strong>
                     <span>{selectedEvaluation.routing}</span>

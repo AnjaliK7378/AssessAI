@@ -2,18 +2,20 @@ import json
 import os
 import uuid
 from datetime import datetime, timezone
-from services.omr_evaluator import evaluate_omr_submission
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from starlette.datastructures import UploadFile as StarletteUploadFile
-
+from services.semantic_judge import evaluate_semantic_meaning
 from database import get_db
 from dependencies import get_current_user
 from models import Assessment, AssessmentAttempt, Question, Submission
 from schemas import SubmissionCreate, SubmissionResponse
+from services.omr_evaluator import evaluate_omr_submission
 from services.verbal_evaluator import evaluate_verbal_submission
+from services.sign_evaluator import evaluate_sign_submission
+
 router = APIRouter(
     prefix="/submissions",
     tags=["Submissions"],
@@ -34,6 +36,15 @@ def to_utc(value):
         return value.replace(tzinfo=timezone.utc)
 
     return value.astimezone(timezone.utc)
+
+
+def normalize_modality(raw_modality: str | None) -> str:
+    mod = (raw_modality or "").strip().lower()
+    if mod == "speech":
+        return "verbal"
+    if mod == "sign_language":
+        return "sign"
+    return mod
 
 
 @router.post(
@@ -142,7 +153,7 @@ def submit_assessment(
             )
 
     # Require all answers for MCQ assessments.
-    modality = (assessment.modality or "mcq").lower()
+    modality = normalize_modality(assessment.modality or "mcq")
 
     if modality == "mcq":
         unanswered = question_ids - set(submission_data.answers.keys())
@@ -170,7 +181,7 @@ def submit_assessment(
 
         submission_status = "evaluated"
     else:
-        # AI evaluation will be connected later.
+        # Multimodal assessments are evaluated via /submissions/multimodal.
         submission_status = "submitted"
 
     answers_json = json.dumps(submission_data.answers)
@@ -292,12 +303,12 @@ async def submit_multimodal_assessment(
             detail="Assessment contains no questions.",
         )
 
-    modality = (assessment.modality or "").lower()
+    modality = normalize_modality(assessment.modality)
     saved_file_path = None
     audio_map: dict[str, str] = {}
     saved_files_list: list[str] = []
 
-    # Collect all uploaded files from multipart form (supports single OMR/audio or per-question audio files)
+    # Collect all uploaded files from multipart form (supports single OMR/audio or per-question media files)
     form_data = await request.form()
     seen_uploads = set()
 
@@ -316,7 +327,7 @@ async def submit_multimodal_assessment(
             candidate_items.append((fallback_name, fallback_file))
 
     for field_name, upload in candidate_items:
-        default_ext = ".webm" if modality == "verbal" else ".png"
+        default_ext = ".webm" if modality in {"verbal", "sign"} else ".png"
         ext = os.path.splitext(upload.filename)[1] or default_ext
         unique_name = f"sub_{assessment.id}_{student.id}_{uuid.uuid4().hex[:8]}{ext}"
         file_path = os.path.join(SUBMISSIONS_UPLOAD_DIR, unique_name)
@@ -332,7 +343,7 @@ async def submit_multimodal_assessment(
         if not saved_file_path:
             saved_file_path = file_path
 
-        # Map audio files by question ID (e.g., "audio_15" or "15") or fallback "_default"
+        # Map media files by question ID (e.g., "file_15", "audio_15", or "15") or fallback "_default"
         digits = "".join(ch for ch in field_name if ch.isdigit())
         if digits:
             audio_map[digits] = file_path
@@ -372,9 +383,50 @@ async def submit_multimodal_assessment(
         verbal_score, verbal_answers, submission_status = evaluate_verbal_submission(
             audio_map,
             questions,
+            vlm_client=lambda **kwargs: evaluate_semantic_meaning(
+                question_text=kwargs.get("question_text", ""),
+                reference_answer=kwargs.get("reference_answer", ""),
+                transcript=kwargs.get("transcript", ""),
+                max_marks=kwargs.get("max_marks", 1.0),
+            ),
         )
         score = verbal_score
         parsed_answers.update(verbal_answers)
+        parsed_answers["_evaluation_meta"] = {
+            "modality": "verbal",
+            "fallback_triggered_count": sum(
+                1
+                for item in verbal_answers.values()
+                if isinstance(item, dict) and item.get("fallback_triggered")
+            ),
+            "needs_review_count": sum(
+                1
+                for item in verbal_answers.values()
+                if isinstance(item, dict) and item.get("needs_review")
+            ),
+        }
+
+    elif modality == "sign":
+     if not audio_map:
+         raise HTTPException(
+             status_code=400,
+             detail="Please upload or record your sign language video before submitting.",
+         )
+     sign_score, sign_answers, submission_status = evaluate_sign_submission(
+         audio_map,
+         questions,
+     )
+     score = sign_score
+     parsed_answers.update(sign_answers)
+     parsed_answers["_evaluation_meta"] = {
+         "modality": "sign",
+         "fallback_triggered_count": 0,
+         "needs_review_count": sum(
+             1
+             for item in sign_answers.values()
+             if isinstance(item, dict) and item.get("needs_review")
+         ),
+     }
 
     if saved_file_path:
         parsed_answers["_uploaded_file"] = os.path.basename(saved_file_path)

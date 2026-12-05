@@ -1,6 +1,6 @@
 
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { loginUser } from "../../api";
 import "./Login.css";
 
@@ -137,7 +137,7 @@ function Login() {
           />
 
           {error && (
-            <div className="error-message">
+            <div className="login-error">
               {error}
             </div>
           )}
@@ -149,6 +149,29 @@ function Login() {
           >
             {loading ? "Logging in..." : "Login"}
           </button>
+
+          {/* Register link yahan add karo */}
+        <p
+          style={{
+            textAlign: "center",
+            marginTop: "16px",
+            marginBottom: 0,
+            fontSize: "13px",
+            color: "#6b7280",
+          }}
+        >
+          Don&apos;t have an account?{" "}
+          <Link
+            to="/register"
+            style={{
+              color: "#2563eb",
+              fontWeight: 600,
+              textDecoration: "none",
+            }}
+          >
+            Register here
+          </Link>
+        </p>
 
         </form>
 

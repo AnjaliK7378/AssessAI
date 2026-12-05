@@ -3,6 +3,7 @@ import re
 import subprocess
 import tempfile
 from difflib import SequenceMatcher
+from typing import Any, Callable, Dict, Optional
 
 import librosa
 import numpy as np
@@ -27,6 +28,9 @@ N_MFCC = 40
 MODEL_WEIGHTS_PATH = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "weights", "verbal_cnn.pth")
 )
+
+PRIMARY_CONFIDENCE_THRESHOLD = float(os.getenv("VERBAL_CONFIDENCE_THRESHOLD", "0.65"))
+REVIEW_CONFIDENCE_FLOOR = float(os.getenv("VERBAL_REVIEW_FLOOR", "0.50"))
 
 
 def _get_ffmpeg_exe() -> str:
@@ -174,7 +178,101 @@ def _semantic_similarity(transcript: str, expected: str) -> float:
     return round(0.6 * token_overlap + 0.4 * seq_ratio, 4)
 
 
-def evaluate_single_audio(audio_path: str, expected_answer: str, max_marks: float) -> dict:
+def _compute_primary_confidence(
+    transcript: str,
+    pronunciation_score_10: float,
+    uncertainty: float,
+    sem_score: float,
+) -> float:
+    """
+    Derives a normalized [0.0, 1.0] primary confidence score from MC Dropout
+    uncertainty, pronunciation clarity, and transcript presence.
+    """
+    if not transcript.strip():
+        return 0.05
+
+    # Higher MC Dropout std -> lower confidence (uncertainty ~ 0 => ~1.0, uncertainty ~ 2.0 => ~0.2)
+    uncertainty_factor = max(0.0, min(1.0, 1.0 - (uncertainty / 2.5)))
+    pron_factor = max(0.0, min(1.0, pronunciation_score_10 / 10.0))
+    clarity_factor = 0.65 * uncertainty_factor + 0.35 * pron_factor
+
+    # Slight boost when semantic signal is clear, gentle penalty if borderline pronunciation
+    borderline_penalty = 0.15 if 4.0 <= pronunciation_score_10 <= 5.0 else 0.0
+    conf = (0.85 * clarity_factor) + (0.15 * sem_score) - borderline_penalty
+    return round(max(0.0, min(1.0, conf)), 4)
+
+
+def _evaluate_with_vlm_fallback(
+    *,
+    question_text: str,
+    reference_answer: str,
+    transcript: str,
+    audio_array: np.ndarray,
+    max_marks: float,
+    vlm_client: Optional[Callable[..., Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """
+    Evaluates low-confidence cases via VLM/fallback hook.
+    If a custom `vlm_client` callable is supplied, it should return a dict with:
+    {"score": float, "confidence": float (0..1), "reason": str}.
+    """
+    if callable(vlm_client):
+        vlm_out = vlm_client(
+            question_text=question_text,
+            reference_answer=reference_answer,
+            transcript=transcript,
+            audio_array=audio_array,
+            max_marks=max_marks,
+        )
+        vlm_score = max(0.0, min(float(max_marks), float(vlm_out.get("score", 0.0))))
+        vlm_conf = max(0.0, min(1.0, float(vlm_out.get("confidence", 0.72))))
+        return {
+            "score": round(vlm_score, 2),
+            "confidence": round(vlm_conf, 4),
+            "source": "vlm_fallback",
+            "reason": str(vlm_out.get("reason", "Evaluated via VLM fallback.")),
+        }
+
+    # Fallback heuristic when no external VLM client is wired yet
+    ref_tokens = {
+        w.lower().strip(".,!?")
+        for w in (reference_answer or "").split()
+        if len(w.strip(".,!?")) > 3
+    }
+    hyp_tokens = {
+        w.lower().strip(".,!?")
+        for w in (transcript or "").split()
+        if len(w.strip(".,!?")) > 3
+    }
+
+    if ref_tokens and hyp_tokens:
+        overlap = len(ref_tokens & hyp_tokens) / len(ref_tokens)
+        vlm_score = round(min(float(max_marks), max(0.0, overlap * 1.15 * float(max_marks))), 2)
+        vlm_conf = round(min(0.82, 0.55 + 0.35 * overlap), 4)
+        reason = f"Fallback keyword semantic overlap={round(overlap, 2)}."
+    elif (transcript or "").strip():
+        vlm_score = round(0.4 * float(max_marks), 2)
+        vlm_conf = 0.55
+        reason = "Fallback partial credit for non-empty transcript."
+    else:
+        vlm_score = 0.0
+        vlm_conf = 0.15
+        reason = "Fallback could not detect usable speech transcript."
+
+    return {
+        "score": vlm_score,
+        "confidence": vlm_conf,
+        "source": "vlm_fallback_stub",
+        "reason": reason,
+    }
+
+def evaluate_single_audio(
+    audio_path: str,
+    expected_answer: str,
+    max_marks: float,
+    question_text: str = "",
+    vlm_client: Optional[Callable[..., Dict[str, Any]]] = None,
+) -> dict:
     audio_array = _load_audio_16k(audio_path)
 
     # 1. Whisper ASR Transcription directly from 16kHz mono float32 audio array
@@ -184,7 +282,7 @@ def evaluate_single_audio(audio_path: str, expected_answer: str, max_marks: floa
         asr_res = w_model.transcribe(audio_array, fp16=False)
         transcript = (asr_res.get("text") or "").strip()
 
-    # 2. MFCC -> 1D-CNN Pronunciation + Fluency Score + MC Dropout Uncertainty
+    # 2. MFCC -> CNN Pronunciation + Fluency Score + MC Dropout Uncertainty
     feature_tensor = _mfcc_tensor_from_audio(audio_array)
     cnn_model, has_weights = _get_cnn_model()
 
@@ -199,36 +297,103 @@ def evaluate_single_audio(audio_path: str, expected_answer: str, max_marks: floa
         uncertainty = float(torch.std(stacked).item())
         pronunciation_score_10 = max(0.0, min(10.0, raw_cnn))
     else:
-        # Safe fallback until Sanavi shares trained .pth weights
+        # Safe fallback until trained .pth weights are present
         pronunciation_score_10 = 7.5 if transcript else 0.0
         uncertainty = 0.5
 
-    # 3. Confidence Router
-    escalate = uncertainty > 1.5 or (4.0 <= pronunciation_score_10 <= 5.0)
-
-    # 4. Semantic Answer Evaluation (70% semantic match + 30% pronunciation/fluency)
+    # 3. Primary Semantic Evaluation & Confidence Score
     sem_score = _semantic_similarity(transcript, expected_answer)
     pron_ratio = pronunciation_score_10 / 10.0
 
     if not transcript:
-        earned_marks = 0.0
+        primary_marks = 0.0
     else:
         combined_ratio = (0.7 * sem_score) + (0.3 * pron_ratio)
-        earned_marks = round(min(max_marks, max(0.0, combined_ratio * max_marks)), 2)
+        primary_marks = round(min(max_marks, max(0.0, combined_ratio * max_marks)), 2)
+
+    primary_conf = _compute_primary_confidence(
+        transcript=transcript,
+        pronunciation_score_10=pronunciation_score_10,
+        uncertainty=uncertainty,
+        sem_score=sem_score,
+    )
+
+    # 4. Confidence Router -> Semantic/VLM Fallback -> max(primary_conf, vlm_conf)
+    low_lexical_match = bool(transcript.strip()) and (sem_score < 0.45)
+    should_escalate = (
+        primary_conf < PRIMARY_CONFIDENCE_THRESHOLD
+        or uncertainty > 1.5
+        or (4.0 <= pronunciation_score_10 <= 5.0)
+        or low_lexical_match
+    )
+
+    active_vlm_client = vlm_client
+    if active_vlm_client is None:
+        try:
+            from services.semantic_judge import evaluate_semantic_meaning
+
+            active_vlm_client = lambda **kwargs: evaluate_semantic_meaning(
+                question_text=kwargs.get("question_text", ""),
+                reference_answer=kwargs.get("reference_answer", ""),
+                transcript=kwargs.get("transcript", ""),
+                max_marks=kwargs.get("max_marks", 1.0),
+            )
+        except Exception:
+            active_vlm_client = None
+
+    vlm_conf = None
+    fallback_triggered = False
+    selected_evaluator = "primary"
+    final_marks = primary_marks
+    final_conf = primary_conf
+    vlm_reason = None
+
+    if should_escalate:
+        fallback_triggered = True
+        vlm_res = _evaluate_with_vlm_fallback(
+            question_text=question_text,
+            reference_answer=expected_answer,
+            transcript=transcript,
+            audio_array=audio_array,
+            max_marks=max_marks,
+            vlm_client=active_vlm_client,
+        )
+        vlm_conf = float(vlm_res["confidence"])
+        vlm_score = float(vlm_res["score"])
+        vlm_reason = vlm_res["reason"]
+
+        if vlm_conf > primary_conf:
+            final_marks = vlm_score
+            final_conf = vlm_conf
+            selected_evaluator = vlm_res["source"]
+        else:
+            final_marks = primary_marks
+            final_conf = primary_conf
+            selected_evaluator = "primary"
+
+    needs_review = final_conf < REVIEW_CONFIDENCE_FLOOR
+    status = "Escalated" if (should_escalate and needs_review) else "Accepted"
 
     return {
         "transcript": transcript,
         "pronunciation_score_10": round(pronunciation_score_10, 2),
         "uncertainty": round(uncertainty, 4),
         "semantic_similarity": sem_score,
-        "status": "Escalated" if escalate else "Accepted",
-        "score": earned_marks,
+        "primary_confidence": primary_conf,
+        "vlm_confidence": vlm_conf,
+        "final_confidence": round(final_conf, 4),
+        "selected_evaluator": selected_evaluator,
+        "fallback_triggered": fallback_triggered,
+        "needs_review": needs_review,
+        "vlm_reason": vlm_reason,
+        "status": status,
+        "score": final_marks,
     }
-
 
 def evaluate_verbal_submission(
     audio_map: dict[str, str],
     questions: list,
+    vlm_client: Optional[Callable[..., Dict[str, Any]]] = None,
 ) -> tuple[float, dict, str]:
     """
     audio_map: {str(question.id): saved_audio_path} or {"_default": saved_audio_path}
@@ -247,6 +412,7 @@ def evaluate_verbal_submission(
                 "transcript": "",
                 "score": 0.0,
                 "status": "Missing Audio",
+                "needs_review": False,
             }
             continue
 
@@ -254,9 +420,11 @@ def evaluate_verbal_submission(
             audio_path=audio_path,
             expected_answer=q.correct_answer or "",
             max_marks=float(q.marks or 1.0),
+            question_text=getattr(q, "question_text", "") or "",
+            vlm_client=vlm_client,
         )
         total_score += res["score"]
-        if res["status"] == "Escalated":
+        if res["status"] == "Escalated" or res.get("needs_review"):
             any_escalated = True
 
         verbal_answers[qid] = res
