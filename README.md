@@ -47,17 +47,11 @@ Understanding how this platform evolved shows why its design is practical and re
 
 ## 📊 Visual Architecture & Processing Pipelines
 
-> **Note for GitHub Setup:** Save the two generated diagram images into a `docs/` folder in your repository root (`docs/architecture.png` and `docs/omr_pipeline.png`) so they render directly on GitHub.
 
 ### 1. System Architecture Diagram
 
 ![Multi-Modal Assessment System Architecture](docs/architecture.png)
 
-### 2. Dynamic OMR Processing Pipeline (Before vs. After)
-
-![Dynamic OMR Evaluation Pipeline](docs/omr_pipeline.png)
-
----
 
 ## 🧩 What Our Project Has (Core Modules & Capabilities)
 
@@ -169,12 +163,12 @@ npm run dev
 project-root/
 ├── docs/
 │   ├── architecture.png            # System Architecture diagram
-│   └── omr_pipeline.png            # Dynamic OMR Before vs. After diagram
+│  
 ├── backend/
 │   ├── routes/
 │   │   └── submissions.py          # Standard & multimodal submission APIs
 │   ├── services/
-│   │   ├── run_omr_dynamic.py      # Template-free dynamic OMR engine (OpenCV)
+│   │   ├── run_omr.py      # Template-free dynamic OMR engine (OpenCV)
 │   │   ├── omr_evaluator.py        # OMR grading, mismatch checks & annotation saver
 │   │   ├── verbal_evaluator.py     # Verbal/speech evaluation pipeline
 │   │   ├── semantic_judge.py       # Semantic meaning evaluator for spoken answers
