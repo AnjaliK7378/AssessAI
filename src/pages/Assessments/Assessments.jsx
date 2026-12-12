@@ -194,20 +194,13 @@ function Assessments() {
   };
 
   // Generate next assessment ID.
+  // Generate a code that won't clash with another teacher's assessments.
   const getNextAssessmentId = () => {
-    const numbers = assessments
-      .map((assessment) => {
-        const match = assessment.id?.match(/\d+/);
-        return match ? parseInt(match[0], 10) : 0;
-      })
-      .filter((number) => !Number.isNaN(number));
-
-    const nextNumber =
-      numbers.length > 0 ? Math.max(...numbers) + 1 : 1;
-
-    return `ASM${String(nextNumber).padStart(3, "0")}`;
+    const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
+    const timePart = Date.now().toString(36).slice(-4).toUpperCase();
+    return `ASM-${timePart}${rand}`;
   };
-
+  
   // Reset form.
   const resetForm = () => {
     setFormData({

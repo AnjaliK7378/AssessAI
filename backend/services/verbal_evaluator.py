@@ -202,38 +202,12 @@ def _compute_primary_confidence(
     return round(max(0.0, min(1.0, conf)), 4)
 
 
-def _evaluate_with_vlm_fallback(
+def _heuristic_fallback_result(
     *,
-    question_text: str,
     reference_answer: str,
     transcript: str,
-    audio_array: np.ndarray,
     max_marks: float,
-    vlm_client: Optional[Callable[..., Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    """
-    Evaluates low-confidence cases via VLM/fallback hook.
-    If a custom `vlm_client` callable is supplied, it should return a dict with:
-    {"score": float, "confidence": float (0..1), "reason": str}.
-    """
-    if callable(vlm_client):
-        vlm_out = vlm_client(
-            question_text=question_text,
-            reference_answer=reference_answer,
-            transcript=transcript,
-            audio_array=audio_array,
-            max_marks=max_marks,
-        )
-        vlm_score = max(0.0, min(float(max_marks), float(vlm_out.get("score", 0.0))))
-        vlm_conf = max(0.0, min(1.0, float(vlm_out.get("confidence", 0.72))))
-        return {
-            "score": round(vlm_score, 2),
-            "confidence": round(vlm_conf, 4),
-            "source": "vlm_fallback",
-            "reason": str(vlm_out.get("reason", "Evaluated via VLM fallback.")),
-        }
-
-    # Fallback heuristic when no external VLM client is wired yet
     ref_tokens = {
         w.lower().strip(".,!?")
         for w in (reference_answer or "").split()
@@ -247,7 +221,9 @@ def _evaluate_with_vlm_fallback(
 
     if ref_tokens and hyp_tokens:
         overlap = len(ref_tokens & hyp_tokens) / len(ref_tokens)
-        vlm_score = round(min(float(max_marks), max(0.0, overlap * 1.15 * float(max_marks))), 2)
+        vlm_score = round(
+            min(float(max_marks), max(0.0, overlap * 1.15 * float(max_marks))), 2
+        )
         vlm_conf = round(min(0.82, 0.55 + 0.35 * overlap), 4)
         reason = f"Fallback keyword semantic overlap={round(overlap, 2)}."
     elif (transcript or "").strip():
@@ -265,6 +241,86 @@ def _evaluate_with_vlm_fallback(
         "source": "vlm_fallback_stub",
         "reason": reason,
     }
+
+
+def _safe_float(value: Any, default: float) -> float:
+    if value is None:
+        return default
+    try:
+        parsed = float(value)
+        if np.isnan(parsed) or np.isinf(parsed):
+            return default
+        return parsed
+    except (TypeError, ValueError):
+        return default
+
+
+def _evaluate_with_vlm_fallback(
+    *,
+    question_text: str,
+    reference_answer: str,
+    transcript: str,
+    audio_array: np.ndarray,
+    max_marks: float,
+    vlm_client: Optional[Callable[..., Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """
+    Evaluates low-confidence cases via VLM/fallback hook.
+    If a custom `vlm_client` callable is supplied, it should return a dict with:
+    {"score": float, "confidence": float (0..1), "reason": str}.
+    Safely falls back to heuristic scoring if the client returns None, non-dict,
+    or raises an exception.
+    """
+    max_marks_f = float(max_marks)
+
+    if callable(vlm_client):
+        vlm_err: Optional[str] = None
+        vlm_out: Any = None
+        try:
+            vlm_out = vlm_client(
+                question_text=question_text,
+                reference_answer=reference_answer,
+                transcript=transcript,
+                audio_array=audio_array,
+                max_marks=max_marks_f,
+            )
+        except Exception as exc:
+            vlm_err = str(exc)
+
+        if isinstance(vlm_out, dict):
+            raw_score = _safe_float(vlm_out.get("score", 0.0), 0.0)
+            raw_conf = _safe_float(vlm_out.get("confidence", 0.72), 0.72)
+
+            vlm_score = max(0.0, min(max_marks_f, raw_score))
+            vlm_conf = max(0.0, min(1.0, raw_conf))
+            reason = vlm_out.get("reason")
+            if not reason:
+                reason = "Evaluated via VLM fallback."
+
+            return {
+                "score": round(vlm_score, 2),
+                "confidence": round(vlm_conf, 4),
+                "source": "vlm_fallback",
+                "reason": str(reason),
+            }
+
+        heuristic = _heuristic_fallback_result(
+            reference_answer=reference_answer,
+            transcript=transcript,
+            max_marks=max_marks_f,
+        )
+        detail = f" ({vlm_err})" if vlm_err else ""
+        heuristic["reason"] = (
+            f"VLM client returned invalid response{detail}; {heuristic['reason']}"
+        )
+        return heuristic
+
+    return _heuristic_fallback_result(
+        reference_answer=reference_answer,
+        transcript=transcript,
+        max_marks=max_marks_f,
+    )
+
 
 def evaluate_single_audio(
     audio_path: str,
@@ -330,7 +386,7 @@ def evaluate_single_audio(
     active_vlm_client = vlm_client
     if active_vlm_client is None:
         try:
-            from services.semantic_judge import evaluate_semantic_meaning
+            from .semantic_judge import evaluate_semantic_meaning
 
             active_vlm_client = lambda **kwargs: evaluate_semantic_meaning(
                 question_text=kwargs.get("question_text", ""),
@@ -339,7 +395,17 @@ def evaluate_single_audio(
                 max_marks=kwargs.get("max_marks", 1.0),
             )
         except Exception:
-            active_vlm_client = None
+            try:
+                from services.semantic_judge import evaluate_semantic_meaning
+
+                active_vlm_client = lambda **kwargs: evaluate_semantic_meaning(
+                    question_text=kwargs.get("question_text", ""),
+                    reference_answer=kwargs.get("reference_answer", ""),
+                    transcript=kwargs.get("transcript", ""),
+                    max_marks=kwargs.get("max_marks", 1.0),
+                )
+            except Exception:
+                active_vlm_client = None
 
     vlm_conf = None
     fallback_triggered = False
@@ -358,14 +424,14 @@ def evaluate_single_audio(
             max_marks=max_marks,
             vlm_client=active_vlm_client,
         )
-        vlm_conf = float(vlm_res["confidence"])
-        vlm_score = float(vlm_res["score"])
-        vlm_reason = vlm_res["reason"]
+        vlm_conf = _safe_float(vlm_res.get("confidence"), 0.0)
+        vlm_score = _safe_float(vlm_res.get("score"), 0.0)
+        vlm_reason = str(vlm_res.get("reason") or "")
 
         if vlm_conf > primary_conf:
             final_marks = vlm_score
             final_conf = vlm_conf
-            selected_evaluator = vlm_res["source"]
+            selected_evaluator = str(vlm_res.get("source") or "vlm_fallback")
         else:
             final_marks = primary_marks
             final_conf = primary_conf
@@ -389,6 +455,7 @@ def evaluate_single_audio(
         "status": status,
         "score": final_marks,
     }
+
 
 def evaluate_verbal_submission(
     audio_map: dict[str, str],
