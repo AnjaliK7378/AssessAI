@@ -6,14 +6,16 @@
 
 ## 📖 Table of Contents
 
-1. [What Is This Project?](#-what-is-this-project)
-2. [What Was Previous vs. What We Have Done](#-what-was-previous-vs-what-we-have-done)
-3. [Visual Architecture & Processing Pipelines](#-visual-architecture--processing-pipelines)
-4. [What Our Project Has (Core Modules & Capabilities)](#-what-our-project-has-core-modules--capabilities)
-5. [How & Where This Project Is Helpful](#-how--where-this-project-is-helpful)
-6. [How a New Person Can Use This Project (Step-by-Step Guide)](#-how-a-new-person-can-use-this-project-step-by-step-guide)
-7. [Data Storage, Security & Safeguards](#-data-storage-security--safeguards)
-8. [Project Folder Structure](#-project-folder-structure)
+1. [What Is This Project]?
+2. [What Was Previous vs. What We Have Done]
+3. [Visual Architecture & Processing Pipelines]
+4. [What Our Project Has (Core Modules & Capabilities)]
+5. [How & Where This Project Is Helpful]
+6. [How a New Person Can Use This Project (Step-by-Step Guide)]
+7. [Data Storage, Security & Safeguards]
+
+8. [Project Folder Structure]
+
 
 ---
 
@@ -47,11 +49,14 @@ Understanding how this platform evolved shows why its design is practical and re
 
 ## 📊 Visual Architecture & Processing Pipelines
 
-
 ### 1. System Architecture Diagram
 
-![Multi-Modal Assessment System Architecture](docs/architecture.png)
+![Multi-Modal Assessment System Architecture]
+(docs/architecture.png)
 
+
+
+---
 
 ## 🧩 What Our Project Has (Core Modules & Capabilities)
 
@@ -112,8 +117,6 @@ pip install fastapi uvicorn sqlalchemy pydantic opencv-python numpy openpyxl pyt
 uvicorn main:app --reload
 ```
 
-*(Note: Make sure any speech/sign model packages and `.env` variables configured in your environment are installed.)*
-
 **Start the Frontend (React + Vite):**
 
 ```bash
@@ -132,7 +135,7 @@ npm run dev
    * Choose the target **Class Name** (must match the student's `class_name`).
    * Select the **Modality**: `mcq`, `omr`, `verbal`, or `sign`.
    * Add your questions, marks per question, and correct/reference answers.
-   * *For OMR:* Add **at least 5 questions** (`A–D` options) matching the exact number of questions printed on your physical OMR sheet.
+   * For OMR:* Add **at least 5 questions** (`A–D` options) matching the exact number of questions printed on your physical OMR sheet.
 3. **Publish / Activate** the assessment so students in that class can see it.
 
 ### Step 3: How a Student Takes & Submits the Test
@@ -163,7 +166,7 @@ npm run dev
 project-root/
 ├── docs/
 │   ├── architecture.png            # System Architecture diagram
-│  
+│
 ├── backend/
 │   ├── routes/
 │   │   └── submissions.py          # Standard & multimodal submission APIs
